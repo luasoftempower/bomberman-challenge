@@ -11,6 +11,9 @@ const app = express();
 const server = createServer(app);
 const port = Number(process.env.PORT || 3000);
 const rooms = new Map();
+if (process.env.NODE_ENV === "production" && Buffer.byteLength(process.env.LEADERBOARD_SECRET || "", "utf8") < 32) {
+  throw new Error("LEADERBOARD_SECRET must contain at least 32 bytes in production");
+}
 const leaderboard = openLeaderboard(join(process.env.LEADERBOARD_DIR || "data", "leaderboard.sqlite"));
 const webSockets = new WebSocketServer({
   noServer: true,

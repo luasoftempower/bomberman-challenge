@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import { decideBotInput } from "../shared/bots.js";
 import { STANDARD_MAPS, validateCustomMap } from '../shared/maps.js';
 import {
@@ -39,7 +39,12 @@ function rankingKeyFor(email) {
   if (typeof email !== "string" || email.length > 254) return null;
   const normalized = email.trim().toLowerCase();
   if (!EMAIL_PATTERN.test(normalized)) return null;
-  return createHash("sha256").update(normalized).digest("hex");
+  const secret = process.env.LEADERBOARD_SECRET
+    || (process.env.NODE_ENV === "production" ? null : "development-only-ranking-secret");
+  if (!secret || (process.env.NODE_ENV === "production" && Buffer.byteLength(secret, "utf8") < 32)) {
+    throw new Error("LEADERBOARD_SECRET must contain at least 32 bytes in production");
+  }
+  return createHmac("sha256", secret).update(normalized).digest("hex");
 }
 
 // ============================================================

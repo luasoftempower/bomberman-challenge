@@ -105,7 +105,7 @@ Cada bloco destruído pela sua bomba vale 10 pontos, cada power-up coletado vale
 
 O ranking global no rodapé mostra os cinco melhores recordes individuais. Cada recorde é a maior pontuação que o jogador fez em uma única partida. Para participar, informe o mesmo e-mail ao criar ou entrar em uma sala, em qualquer navegador. Jogadores sem e-mail continuam participando do ranking local da rodada.
 
-O servidor usa um hash do e-mail normalizado para identificar recordes. O ranking público exibe o apelido usado na partida do recorde e a pontuação. Informar o e-mail dispensa senha e confirmação de endereço.
+O servidor usa HMAC do e-mail normalizado para identificar recordes sem armazenar o endereço. Configure `LEADERBOARD_SECRET` com um segredo aleatório forte e mantenha o mesmo valor entre reinícios e implantações; trocar o segredo impede a associação com os recordes já salvos. Gere um valor com `node --input-type=module -e "import { randomBytes } from 'node:crypto'; console.log(randomBytes(32).toString('hex'))"`. O ranking público exibe o apelido usado na partida do recorde. O e-mail não é confirmado, então o ranking é casual e não comprova a identidade do jogador.
 
 O ranking global começa com quatro entradas demonstrativas marcadas como “Exemplo”. Elas saem da lista à medida que pontuações maiores ocupam as cinco vagas.
 

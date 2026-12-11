@@ -514,6 +514,7 @@ function applyBlastDamage(state) {
   const blastsByTile = new Map(state.blasts.map((blast) => [`${blast.x},${blast.y}`, blast]));
   const killedPlayers = [];
   const hitOwnersByVictim = new Map();
+  const scorerByVictim = new Map();
   for (const player of state.players) {
     if (!player.alive || player.invincibleUntilTick > state.tick) continue;
     const tile = `${Math.floor(player.x / TILE_SIZE)},${Math.floor(player.y / TILE_SIZE)}`;
@@ -522,17 +523,22 @@ function applyBlastDamage(state) {
       player.alive = false;
       killedPlayers.push(player);
       const owners = blast.ownerIds || [];
-      // Uma eliminação vale pontos para o primeiro dono rival da explosão.
-      const scorer = owners
-        .filter((id) => id !== player.id)
-        .map((id) => state.players.find((candidate) => candidate.id === id))
-        .find(Boolean);
-      if (scorer) scorer.score += SCORE.elimination;
+      // Em explosões combinadas, o primeiro dono rival registrado recebe o crédito.
+      const scorerId = owners.find((id) => id !== player.id && state.players.some((candidate) => candidate.id === id));
+      if (scorerId) scorerByVictim.set(player.id, scorerId);
       hitOwnersByVictim.set(player.id, new Set(owners));
       if (!sendToEdge(state, player)) player.edgeActive = false;
     }
   }
   reviveFromBlast(state, killedPlayers, hitOwnersByVictim);
+  for (const player of killedPlayers) {
+    // Jogadores enviados à borda ainda podem voltar no modo Super. Só pontua
+    // quando a explosão causou uma eliminação definitiva.
+    const scorerId = scorerByVictim.get(player.id);
+    if (player.alive || player.edgeActive || !scorerId) continue;
+    const scorer = state.players.find((candidate) => candidate.id === scorerId);
+    if (scorer) scorer.score += SCORE.elimination;
+  }
 }
 
 function applyPowerup(state, player, type) {
