@@ -661,6 +661,7 @@ button:disabled { opacity:.55; cursor:wait; }
 .match-timer { min-width:92px; display:grid; grid-template-columns:auto auto; align-items:center; gap:9px; padding:7px 10px; border:1px solid rgba(200,255,80,.28); border-bottom:3px solid #506c25; background:#100d19; box-shadow:inset 0 0 0 1px rgba(255,255,255,.025),0 5px 0 rgba(0,0,0,.25); }
 .match-timer small { color:#777080; font:500 6px Silkscreen; letter-spacing:.12em; }
 .match-timer b { min-width:42px; color:var(--lime); font:500 15px/1 Silkscreen; text-align:right; text-shadow:0 0 12px rgba(200,255,80,.34); }
+.match-score { display:none; grid-column:1 / -1; justify-self:end; color:var(--lime); font:500 10px Silkscreen; letter-spacing:.04em; white-space:nowrap; }
 .match-timer.warning { border-color:#ffc45d; border-bottom-color:#8a5419; }
 .match-timer.warning b { color:#ffc45d; text-shadow:0 0 14px rgba(255,177,66,.42); }
 .match-timer.critical { border-color:#ff627a; border-bottom-color:#8d1e36; animation:matchTimerCritical .55s steps(2,end) infinite; }
@@ -681,6 +682,7 @@ button:disabled { opacity:.55; cursor:wait; }
 .hud-player > img { width:36px; height:36px; object-fit:contain; image-rendering:pixelated; filter:drop-shadow(0 0 7px rgba(166,117,255,.32)); }
 .hud-player b { font-size:11px; }
 .hud-player small { display:block; color:#6d6678; font:500 8px Silkscreen; margin-top:3px; }
+.hud-score { display:block; margin-top:5px; color:var(--lime); font:500 10px Silkscreen; }
 .hud-stats { display:flex; flex-wrap:wrap; gap:3px; margin-top:5px; }
 .hud-stats i { padding:2px 3px; color:#a49aaa; border:1px solid #3c3447; background:#0d0a13; font:500 5px Silkscreen; font-style:normal; }
 .hud-abilities { display:flex; flex-wrap:wrap; gap:3px; margin-top:4px; }
@@ -816,6 +818,7 @@ kbd { display:inline-block; min-width:24px; text-align:center; padding:4px 5px; 
   .game-shell { padding:6px 108px; overflow:hidden; }
   .game-header { position:fixed; top:8px; right:10px; z-index:24; width:auto; padding:0; }
   .game-header .brand,.match-label { display:none; }
+  .match-score { display:block; }
   .game-layout { min-height:calc(100svh - 12px); display:grid; place-items:center; }
   .arena-wrap { width:min(calc(118svh - 36px),calc(100vw - 230px)); }
   .match-sidebar { display:none; }
