@@ -10,7 +10,7 @@ import "./settings-menu.css";
 // operações compartilhadas, como tratar valores no HTML e formatar o tempo.
 import { activePowers, powerLegendMarkup, powerListMarkup } from "./components/power-legend.js";
 import { brand } from "./components/brand.js";
-import { landingMarkup, createRoomButtonContent } from "./components/landing.js";
+import { landingMarkup, createRoomButtonContent, rankingEmailField } from "./components/landing.js";
 import { compactPowerupLegendMarkup, initializeGameplayGuide, paintPowerupIcons } from "./components/gameplay-guide.js";
 import { initializeMenuIntro } from "./components/menu-intro.js";
 import { REPLAY_INTRO_EVENT, settingsMenu, initializeSettingsMenu } from "./settings-menu.js";
@@ -428,9 +428,27 @@ function stopRenderLoop() {
 // MENU PRINCIPAL
 // ============================================================
 
-/**
- * Renderiza a tela inicial do Raivolt.
- */
+async function loadOverallRanking(container) {
+  try {
+    const response = await fetch("/api/leaderboard");
+    if (!response.ok) throw new Error("Leaderboard unavailable");
+    const entries = await response.json();
+    if (!container.isConnected) return;
+    container.innerHTML = entries.length
+      ? `<ol role="list">${entries.map(({ name, score, demo }, index) => `
+          <li>
+            <span class="overall-position">${text("result.position", { position: index + 1 })}</span>
+            <span class="overall-player"><strong>${escapeHtml(name)}</strong>
+              ${demo ? `<small>${text("ranking.demo")}</small>` : ""}
+            </span>
+            <span class="overall-score">${text("ranking.points", { score })}</span>
+          </li>`).join("")}</ol>`
+      : `<p>${text("ranking.empty")}</p>`;
+  } catch {
+    if (container.isConnected) container.innerHTML = `<p>${text("ranking.unavailable")}</p>`;
+  }
+}
+
 function renderLanding({ forceIntro = false } = {}) {
   closeMapEditor();
   setMenuMusicActive(true);
@@ -454,6 +472,7 @@ function renderLanding({ forceIntro = false } = {}) {
   // Entrega ao componente apenas os dados usados para montar a página inicial.
   // O nome salvo é preservado; somente o nome padrão vem do dicionário de idioma.
   root.innerHTML = landingMarkup({ showIntro, playerName: getName() });
+  loadOverallRanking(root.querySelector("#overall-ranking-entries"));
   paintPowerupIcons(root);
   initializeGameplayGuide(root);
 
@@ -479,6 +498,7 @@ function renderLanding({ forceIntro = false } = {}) {
       button.innerHTML = text("menu.preparing");
 
       const name = saveName();
+      const email = root.querySelector("#ranking-email").value;
 
       try {
         const response = await fetch("/api/rooms", {
@@ -503,7 +523,7 @@ function renderLanding({ forceIntro = false } = {}) {
         connectToRoom(
           data.roomCode,
           name,
-          data.hostToken,
+          { hostToken: data.hostToken, email },
         );
       } catch {
         root.querySelector("#form-error").innerHTML = text("error.retry");
@@ -548,9 +568,11 @@ function saveName() {
 function joinFromLanding() {
   const code = root.querySelector("#room-code").value.trim().toUpperCase();
   if (!/^[A-Z2-9]{6}$/.test(code)) { root.querySelector("#form-error").innerHTML = text("error.code"); return; }
+  const emailField = root.querySelector("#ranking-email");
+  if (!emailField.reportValidity()) return;
   const name = saveName();
   history.pushState({}, "", `/r/${code}`);
-  connectToRoom(code, name);
+  connectToRoom(code, name, { email: emailField.value });
 }
 
 /**
@@ -559,8 +581,13 @@ function joinFromLanding() {
  */
 function renderDirectJoin(code) {
   setMenuMusicActive(true);
-  root.innerHTML = `<main class="center-shell"><nav>${brand()}${settingsMenu()}</nav><form class="compact-card" id="direct-join"><div class="card-kicker">${text("common.room", { code })}</div><h2>${text("join.invited")}</h2><p>${text("join.description")}</p><label for="player-name">${text("join.name")}</label><input id="player-name" maxlength="16" autocomplete="nickname" value="${escapeHtml(getName())}" required /><button class="primary" type="submit">${text("join.enter")} <span>→</span></button><a href="/" class="text-link">${text("common.back")}</a></form></main>`;
-  root.querySelector("#direct-join").addEventListener("submit", (event) => { event.preventDefault(); connectToRoom(code, saveName(), sessionStorage.getItem(`blast-host-${code}`)); });
+  root.innerHTML = `<main class="center-shell"><nav>${brand()}${settingsMenu()}</nav><form class="compact-card" id="direct-join"><div class="card-kicker">${text("common.room", { code })}</div><h2>${text("join.invited")}</h2><p>${text("join.description")}</p><label for="player-name">${text("join.name")}</label><input id="player-name" maxlength="16" autocomplete="nickname" value="${escapeHtml(getName())}" required />${rankingEmailField()}<button class="primary" type="submit">${text("join.enter")} <span>→</span></button><a href="/" class="text-link">${text("common.back")}</a></form></main>`;
+  root.querySelector("#direct-join").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const email = root.querySelector("#ranking-email").value;
+    const hostToken = sessionStorage.getItem(`blast-host-${code}`);
+    connectToRoom(code, saveName(), { hostToken, email });
+  });
 }
 
 /**
@@ -582,7 +609,7 @@ function renderConnecting(code) {
 function connectToRoom(
   code,
   name,
-  hostToken = null,
+  { hostToken = null, email = "" } = {},
 ) {
   clearInterval(latencyTimer);
 
@@ -617,6 +644,7 @@ function connectToRoom(
           roomCode: code,
           name,
           hostToken,
+          email,
         }),
       );
     },
@@ -1085,7 +1113,7 @@ function renderMatch(start) {
   const countdownMs = Math.max(1200, Number(start.countdownMs) || 4420);
   const initialMatchTime = formatMatchTime(start.durationMs || 90_000);
   const roster = start.players.map((candidate) => `<span style="--intro-color:${PLAYER_COLORS[candidate.slot]}"><img src="/player-avatar-${candidate.slot + 1}.png" alt="${escapeHtml(candidate.name)}" /><b>P${candidate.slot + 1}</b></span>`).join("");
-  root.innerHTML = `<main class="game-shell match-pending"><header class="game-header">${brand()}${settingsMenu()}<div class="match-label"><span>${text("common.room", { code: player.roomCode })}</span><b>${text("match.lastAlive")}</b></div><div class="match-timer" id="match-timer" role="timer" ${attr("aria-label", "match.timeLabel")}><small>${text("match.time")}</small><b>${initialMatchTime}</b></div></header><section class="game-layout"><div class="arena-wrap"><canvas width="520" height="440" ${attr("aria-label", "match.arena")}></canvas><div class="corner-mark top-left"></div><div class="corner-mark bottom-right"></div></div><aside class="match-sidebar"><div class="panel-title"><span>${text("match.survivors")}</span><b id="alive-count">${text("match.aliveMany", { count: start.players.filter((candidate) => candidate.alive).length })}</b></div><div id="hud-players"></div>${powerLegendMarkup()}<div class="controls-card"><span>${text("controls.title")}</span><p><kbd>WASD</kbd> ${text("controls.or")} <kbd>↑↓←→</kbd> ${text("controls.move")}</p><p><kbd>${text("controls.space")}</kbd> ${text("controls.drop")}</p></div></aside></section><div class="touch-controls" ${attr("aria-label", "controls.touch")}><div class="dpad"><button data-action="up" ${attr("aria-label", "controls.up")}>↑</button><button data-action="left" ${attr("aria-label", "controls.left")}>←</button><button data-action="down" ${attr("aria-label", "controls.down")}>↓</button><button data-action="right" ${attr("aria-label", "controls.right")}>→</button></div><button class="bomb-button" data-action="drop" ${attr("aria-label", "controls.drop")}>${text("controls.bomb")}</button></div></main><section class="match-intro" id="match-intro" role="status" aria-live="assertive"><div class="settings-corner">${settingsMenu()}</div><div class="match-intro-grid" aria-hidden="true"></div><div class="match-intro-burst" aria-hidden="true"></div><div class="match-intro-content"><span class="match-intro-kicker">${text("common.room", { code: player.roomCode })}</span><div class="match-intro-logo"><i></i><img src="/raivolt-logo.png" alt="Raivolt" /></div><div class="countdown-stage"><span>${text("match.starts")}</span><b id="countdown-number">…</b><strong class="go-signal" aria-hidden="true">${text("match.go")}</strong><em id="countdown-label">${text("match.getReady")}</em></div><div class="match-intro-roster">${roster}</div></div></section>`;
+  root.innerHTML = `<main class="game-shell match-pending"><header class="game-header">${brand()}${settingsMenu()}<div class="match-label"><span>${text("common.room", { code: player.roomCode })}</span><b>${text("match.lastAlive")}</b></div><div class="match-timer" id="match-timer" role="timer" ${attr("aria-label", "match.timeLabel")}><small>${text("match.time")}</small><b>${initialMatchTime}</b><span class="match-score" id="match-score">${text("ranking.points", { score: 0 })}</span></div></header><section class="game-layout"><div class="arena-wrap"><canvas width="520" height="440" ${attr("aria-label", "match.arena")}></canvas><div class="corner-mark top-left"></div><div class="corner-mark bottom-right"></div></div><aside class="match-sidebar"><div class="panel-title"><span>${text("match.survivors")}</span><b id="alive-count">${text("match.aliveMany", { count: start.players.filter((candidate) => candidate.alive).length })}</b></div><div id="hud-players"></div>${powerLegendMarkup()}<div class="controls-card"><span>${text("controls.title")}</span><p><kbd>WASD</kbd> ${text("controls.or")} <kbd>↑↓←→</kbd> ${text("controls.move")}</p><p><kbd>${text("controls.space")}</kbd> ${text("controls.drop")}</p></div></aside></section><div class="touch-controls" ${attr("aria-label", "controls.touch")}><div class="dpad"><button data-action="up" ${attr("aria-label", "controls.up")}>↑</button><button data-action="left" ${attr("aria-label", "controls.left")}>←</button><button data-action="down" ${attr("aria-label", "controls.down")}>↓</button><button data-action="right" ${attr("aria-label", "controls.right")}>→</button></div><button class="bomb-button" data-action="drop" ${attr("aria-label", "controls.drop")}>${text("controls.bomb")}</button></div></main><section class="match-intro" id="match-intro" role="status" aria-live="assertive"><div class="settings-corner">${settingsMenu()}</div><div class="match-intro-grid" aria-hidden="true"></div><div class="match-intro-burst" aria-hidden="true"></div><div class="match-intro-content"><span class="match-intro-kicker">${text("common.room", { code: player.roomCode })}</span><div class="match-intro-logo"><i></i><img src="/raivolt-logo.png" alt="Raivolt" /></div><div class="countdown-stage"><span>${text("match.starts")}</span><b id="countdown-number">…</b><strong class="go-signal" aria-hidden="true">${text("match.go")}</strong><em id="countdown-label">${text("match.getReady")}</em></div><div class="match-intro-roster">${roster}</div></div></section>`;
   // O botão de iniciar fica no fim de um lobby alto. Ao trocar todo o DOM, o
   // navegador preservava aquele scroll e a arena parecia "descer" sozinha.
   window.scrollTo({ top: 0, left: 0, behavior: "auto" });
@@ -1177,6 +1205,11 @@ function updateHud(state) {
   if (!target || !state.players) return;
   // A legenda mostra os poderes de quem está jogando neste navegador.
   const self = state.players.find((candidate) => candidate.id === player.playerId);
+  const scoreLabel = root.querySelector("#match-score");
+  if (scoreLabel) {
+    const scoreText = text("ranking.points", { score: Number(self?.score) || 0 });
+    if (scoreLabel.textContent !== scoreText) scoreLabel.textContent = scoreText;
+  }
   let rescueNotice = root.querySelector("#edge-rescue");
   if (!rescueNotice && root.querySelector(".match-sidebar")) {
     rescueNotice = document.createElement("p");
@@ -1199,14 +1232,14 @@ function updateHud(state) {
     powerList.dataset.signature = powerSignature;
     root.querySelector("#power-count").textContent = powers.length;
   }
-  const signature = state.players.map((candidate) => `${candidate.id}:${candidate.alive}:${candidate.edgeActive}:${candidate.kind}:${candidate.maxBombs}:${candidate.fireRange}:${candidate.fullFire}:${candidate.moveSpeed}:${candidate.remote}:${candidate.glove}:${candidate.kick}:${candidate.bombPass}:${candidate.blockPass}:${candidate.protected}`).join("|");
+  const signature = state.players.map((candidate) => `${candidate.id}:${candidate.alive}:${candidate.edgeActive}:${candidate.kind}:${candidate.score || 0}:${candidate.maxBombs}:${candidate.fireRange}:${candidate.fullFire}:${candidate.moveSpeed}:${candidate.remote}:${candidate.glove}:${candidate.kick}:${candidate.bombPass}:${candidate.blockPass}:${candidate.protected}`).join("|");
   if (signature === lastHudSignature) return;
   lastHudSignature = signature;
   const alive = state.players.filter((candidate) => candidate.alive).length;
   setText(root.querySelector("#alive-count"), alive === 1 ? "match.aliveOne" : "match.aliveMany", { count: alive });
   target.innerHTML = state.players.map((candidate) => {
     const abilities = activeHudPowerups(candidate).map((powerup) => `<i class="${powerup.hudClass || ""}" ${attr("title", powerup.nameKey)}>${powerup.hudBadge}</i>`);
-    return `<div class="hud-player ${candidate.alive ? "" : candidate.edgeActive ? "edge-active" : "dead"}"><img src="/player-avatar-${candidate.slot + 1}.png" alt="" /><span><b>${escapeHtml(candidate.name)}</b><small>${candidate.kind === "bot" ? text("hud.bot") : candidate.id === player.playerId ? text("hud.you") : text("hud.human")} · ${characterFor(candidate.slot).name}</small><span class="hud-stats"><i ${attr("title", "hud.bombs")}>● ${candidate.maxBombs || 2}</i><i ${attr("title", "hud.fire")}>✦ ${candidate.fireRange || 2}</i><i ${attr("title", "hud.speed")}>» ${candidate.moveSpeed || MOVE_SPEED}</i></span><span class="hud-abilities">${abilities.join("")}</span></span><em>${candidate.alive ? text("hud.alive") : candidate.edgeActive ? text("hud.edge") : text("hud.out")}</em></div>`;
+    return `<div class="hud-player ${candidate.alive ? "" : candidate.edgeActive ? "edge-active" : "dead"}"><img src="/player-avatar-${candidate.slot + 1}.png" alt="" /><span><b>${escapeHtml(candidate.name)}</b><small>${candidate.kind === "bot" ? text("hud.bot") : candidate.id === player.playerId ? text("hud.you") : text("hud.human")} · ${characterFor(candidate.slot).name}</small><strong class="hud-score">${text("ranking.points", { score: Number(candidate.score) || 0 })}</strong><span class="hud-stats"><i ${attr("title", "hud.bombs")}>● ${candidate.maxBombs || 2}</i><i ${attr("title", "hud.fire")}>✦ ${candidate.fireRange || 2}</i><i ${attr("title", "hud.speed")}>» ${candidate.moveSpeed || MOVE_SPEED}</i></span><span class="hud-abilities">${abilities.join("")}</span></span><em>${candidate.alive ? text("hud.alive") : candidate.edgeActive ? text("hud.edge") : text("hud.out")}</em></div>`;
   }).join("");
 }
 
@@ -1227,19 +1260,9 @@ function renderResult(winnerSlot, standings = [], reason = "elimination") {
   stopRenderLoop();
   stopVictory();
 
-  const scoreById = new Map(standings.map((entry) => [entry.id, Number(entry.trophies) || 0]));
-  const competitors = latestSnapshot?.players?.length ? latestSnapshot.players : standings;
-  const ranking = competitors.map((candidate) => ({
-    ...candidate,
-    trophies: scoreById.get(candidate.id) || 0,
-  })).sort((left, right) => {
-    const leftWon = left.slot === winnerSlot;
-    const rightWon = right.slot === winnerSlot;
-    if (leftWon !== rightWon) return leftWon ? -1 : 1;
-    return right.trophies - left.trophies || left.slot - right.slot;
-  });
+  const ranking = standings;
   const winner = ranking.find((candidate) => candidate.slot === winnerSlot);
-  const headingKey = winner ? "result.first" : "result.draw";
+  const headingKey = winner ? "result.victory" : "result.draw";
   const subtitleKey = winner
     ? "result.winnerDescription"
     : reason === "timeout"
@@ -1280,10 +1303,15 @@ function renderResult(winnerSlot, standings = [], reason = "elimination") {
       const character = isDraw
         ? `<img class="battle-avatar draw-result-avatar" src="/player-avatar-${candidate.slot + 1}.png" alt="" />`
         : `<canvas class="battle-avatar result-character-canvas" width="112" height="96" data-result-slot="${candidate.slot}" data-result-mood="${mood}" role="img" ${attr("aria-label", isWinner ? "result.celebrating" : "result.crying", { name: candidate.name })}></canvas>`;
-      return `<article class="battle-rank-row ${isWinner ? "champion" : isDraw ? "tied" : "crying"}" style="--rank-color:${PLAYER_COLORS[candidate.slot]};--rank-delay:${.24 + index * .12}s"><span class="battle-position">${isDraw ? "=" : text("result.position", { position: index + 1 })}</span><div class="battle-character">${character}${isWinner ? `<span class="trophy-flight" aria-hidden="true"><img src="/trophy-pixel.png" alt="" /></span>` : ""}</div><div class="battle-player-copy"><strong>${escapeHtml(candidate.name)}</strong><small>${status}</small></div><div class="battle-trophy-total"><img src="/trophy-pixel.png" alt="" /><span><b>${candidate.trophies}</b><small>${text("common.trophies")}</small></span></div></article>`;
+      return `<article class="battle-rank-row ${isWinner ? "champion" : isDraw ? "tied" : "crying"}" style="--rank-color:${PLAYER_COLORS[candidate.slot]};--rank-delay:${.24 + index * .12}s">
+        <span class="battle-position">${text("result.position", { position: index + 1 })}</span>
+        <div class="battle-character">${character}${isWinner ? `<span class="trophy-flight" aria-hidden="true"><img src="/trophy-pixel.png" alt="" /></span>` : ""}</div>
+        <div class="battle-player-copy"><strong>${escapeHtml(candidate.name)}</strong><small>${status}</small><span class="battle-score">${text("ranking.points", { score: candidate.score })}</span></div>
+        <div class="battle-trophy-total"><img src="/trophy-pixel.png" alt="" /><span><b>${candidate.trophies}</b><small>${text("common.trophies")}</small></span></div>
+      </article>`;
     }).join("");
 
-    root.insertAdjacentHTML("beforeend", `<section class="result-overlay battle-result-overlay"><div class="settings-corner">${settingsMenu()}</div><div class="result-pixel-rain" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div><div class="battle-result-board ${winner ? "has-champion" : "is-draw"}" style="--trophy-delay:${TROPHY_ANIMATION_DELAY_MS}ms;--trophy-duration:${TROPHY_ANIMATION_DURATION_MS}ms"><header class="battle-result-header"><span>${text("result.battleEnd")}</span><h2>${text(headingKey)}</h2><p>${text(subtitleKey, { name: winner?.name })}</p></header><div class="battle-ranking" ${attr("aria-label", "result.ranking")}>${rankingMarkup}</div><footer class="battle-result-actions">${player.isHost ? `<button class="result-rematch-button" id="rematch-button" type="button"><span><small>${text("result.sameTeam")}</small>${text("result.playAgain")}</span><b>↻</b></button>` : `<div class="host-wait"><i></i> ${text("result.waitHost")}</div>`}<button class="result-exit-button" id="exit-room-button" type="button"><span><small>${text("result.endSession")}</small>${text("result.exit")}</span><b>×</b></button></footer></div></section>`);
+    root.insertAdjacentHTML("beforeend", `<section class="result-overlay battle-result-overlay"><div class="settings-corner">${settingsMenu()}</div><div class="result-pixel-rain" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div><div class="battle-result-board ${winner ? "has-champion" : "is-draw"}" style="--trophy-delay:${TROPHY_ANIMATION_DELAY_MS}ms;--trophy-duration:${TROPHY_ANIMATION_DURATION_MS}ms"><header class="battle-result-header"><span>${text("result.battleEnd")}</span><h2>${text(headingKey)}</h2><p>${text(subtitleKey, { name: winner?.name })}</p></header><section class="battle-ranking" aria-labelledby="battle-ranking-title"><h3 id="battle-ranking-title">${text("result.ranking")}</h3>${rankingMarkup}</section><footer class="battle-result-actions">${player.isHost ? `<button class="result-rematch-button" id="rematch-button" type="button"><span><small>${text("result.sameTeam")}</small>${text("result.playAgain")}</span><b>↻</b></button>` : `<div class="host-wait"><i></i> ${text("result.waitHost")}</div>`}<button class="result-exit-button" id="exit-room-button" type="button"><span><small>${text("result.endSession")}</small>${text("result.exit")}</span><b>×</b></button></footer></div></section>`);
 
     const characterStops = [...root.querySelectorAll(".result-character-canvas")].map((canvas) =>
       startResultCharacterAnimation(canvas, Number(canvas.dataset.resultSlot), canvas.dataset.resultMood));

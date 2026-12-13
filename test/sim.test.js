@@ -55,6 +55,38 @@ test("a blast stops at and destroys exactly the first destructible block", () =>
   assert.equal(state.grid[indexOf(4, 3)], CRATE);
   assert(state.blasts.some((blast) => blast.x === 3 && blast.y === 3));
   assert(!state.blasts.some((blast) => blast.x === 4 && blast.y === 3));
+  assert.equal(state.players[0].score, 10);
+});
+
+test("a chained bomb credits its owner for a rival elimination only once", () => {
+  const state = superState();
+  state.suddenDeathActive = true;
+  const [first, second, rival] = state.players;
+  second.x = 6.5 * TILE_SIZE;
+  second.y = 5.5 * TILE_SIZE;
+  rival.x = 7.5 * TILE_SIZE;
+  rival.y = 5.5 * TILE_SIZE;
+  state.bombs = [bomb(1, 4, 5), { ...bomb(2, 6, 5), ownerId: second.id }];
+
+  forceDetonate(state, [1]);
+  step(state);
+
+  assert.deepEqual([first.score, second.score, rival.score], [100, 100, 0]);
+});
+
+test("overlapping blasts award a single elimination and powerups count only when collected", () => {
+  const state = superState();
+  state.suddenDeathActive = true;
+  const [first, second, rival] = state.players;
+  state.powerups = [{ id: 1, type: "speed", x: Math.floor(first.x / TILE_SIZE), y: Math.floor(first.y / TILE_SIZE) }];
+  rival.x = 5.5 * TILE_SIZE;
+  rival.y = 5.5 * TILE_SIZE;
+  state.blasts = [{ x: 5, y: 5, ttl: 1, ownerIds: [first.id, second.id] }];
+
+  step(state);
+  step(state);
+
+  assert.deepEqual([first.score, second.score, rival.score], [125, 0, 0]);
 });
 
 test("a blast crosses empty tiles only up to its range", () => {
@@ -86,6 +118,7 @@ test("a super player eliminated by a blast can move only along the perimeter lan
   step(state, {});
   assert.equal(player.alive, false);
   assert.equal(player.edgeActive, true);
+  assert.equal(state.players[1].score, 0);
   player.x = 0.5 * TILE_SIZE;
   player.y = 5.5 * TILE_SIZE;
   const edgeX = Math.floor(player.x / TILE_SIZE);
@@ -138,7 +171,23 @@ test("an edge player's bomb can kill a survivor and revive its owner", () => {
   assert.equal(target.edgeActive, true);
   assert.equal(edgePlayer.alive, true);
   assert.equal(edgePlayer.edgeActive, false);
+  assert.equal(edgePlayer.score, 0);
   assert.equal(tileAt(state.grid, Math.floor(edgePlayer.x / TILE_SIZE), Math.floor(edgePlayer.y / TILE_SIZE)), EMPTY);
+});
+
+test("a permanent elimination in Super mode awards points during sudden death", () => {
+  const state = superState();
+  const [target, scorer] = state.players;
+  const x = Math.floor(target.x / TILE_SIZE);
+  const y = Math.floor(target.y / TILE_SIZE);
+  state.suddenDeathActive = true;
+  state.blasts = [{ x, y, ttl: 1, ownerIds: [scorer.id] }];
+
+  forceDetonate(state, []);
+
+  assert.equal(target.alive, false);
+  assert.equal(target.edgeActive, false);
+  assert.equal(scorer.score, 100);
 });
 
 test("a super player killed by their own bomb stays eliminated on the edge", () => {
