@@ -16,6 +16,7 @@ const walkingSound = new Audio("/sounds/walking.wav");
 const bombExplosionSound = new Audio("/sounds/bombexploding.wav");
 const winSound = new Audio("/sounds/winsound.mp3");
 const drawSound = new Audio("/sounds/drawgame.mp3");
+const islandWaves = new Audio("/sounds/island-waves.wav");
 
 const audioChannels = [
   menuTheme,
@@ -31,6 +32,7 @@ const audioChannels = [
   bombExplosionSound,
   winSound,
   drawSound,
+  islandWaves,
 ];
 
 menuTheme.loop = true;
@@ -64,6 +66,11 @@ winSound.preload = "auto";
 winSound.volume = 0.5;
 drawSound.preload = "auto";
 drawSound.volume = 0.58;
+islandWaves.preload = "auto";
+islandWaves.loop = true;
+islandWaves.volume = 0.22;
+let oceanRequested = false;
+let islandFadeTimer = null;
 
 // O mute é aplicado no próprio elemento de áudio. Assim músicas que já estavam
 // tocando continuam sincronizadas em silêncio e voltam instantaneamente quando
@@ -164,6 +171,32 @@ export function setWalkingSoundActive(active) {
   } else if (!walkingSound.paused) stop(walkingSound);
 }
 
+export function startIslandAmbience() {
+  if (typeof window === "undefined") return;
+  oceanRequested = true;
+  setMenuMusicActive(false);
+  if (!audioUnlocked) return;
+  window.clearInterval(islandFadeTimer);
+  islandFadeTimer = null;
+  islandWaves.volume = 0.22;
+  play(islandWaves);
+}
+
+export function stopIslandAmbience() {
+  oceanRequested = false;
+  window.clearInterval(islandFadeTimer);
+  let progress = 0;
+  islandFadeTimer = window.setInterval(() => {
+    progress += 0.08;
+    islandWaves.volume = Math.max(0, 0.22 * (1 - progress));
+    if (progress < 1) return;
+    window.clearInterval(islandFadeTimer);
+    islandFadeTimer = null;
+    stop(islandWaves);
+    islandWaves.volume = 0.22;
+  }, 40);
+}
+
 export function playLuaSoftSound() {
   play(luaSoftSound, true);
 }
@@ -173,6 +206,7 @@ export function initializeAudio() {
   const unlock = () => {
     audioUnlocked = true;
     if (menuMusicActive) play(activeMenuTheme());
+    if (oceanRequested) startIslandAmbience();
   };
 
   window.addEventListener("pointerdown", unlock, { passive: true });

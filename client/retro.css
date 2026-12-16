@@ -20,6 +20,11 @@ body::before { display:block; }
 .battle-logo > strong { color:#f2c45e; -webkit-text-stroke:3px #17152c; text-shadow:0 4px 0 #a05a41,3px 7px 0 #080c1c; animation:none; }
 .battle-logo > em { color:#e8edd6; background:#315667; border-color:#10152b; box-shadow:3px 3px 0 #080c1c; transform:none; margin-top:12px; }
 .arcade-menu-form { gap:18px; }
+.campaign-action { border:3px solid #a7dce0; border-radius:0; background:#315b84; box-shadow:inset 0 4px 0 #8ac9ca,inset 0 -5px 0 #20395b,5px 5px 0 #080c1c; transform:none; }
+.campaign-action:hover,.campaign-action:focus-visible { transform:translate(-2px,-2px); box-shadow:inset 0 4px 0 #b1e6dc,inset 0 -5px 0 #20395b,7px 7px 0 #080c1c; }
+.campaign-action > span { font-size:clamp(26px,3.4vw,38px); }
+.campaign-action small { color:#b8e7d5; }
+.campaign-action b { border:2px solid #233a4c; border-radius:0; background:#a4cec7; box-shadow:inset 2px 2px 0 #d5eee0,3px 3px 0 #080c1c; }
 .arcade-action { width:100%; margin:0; transform:none; border:3px solid #0b1023; border-radius:0; background:#e6ae4d; box-shadow:inset 0 4px 0 #ffe39c,inset 0 -5px 0 #aa6739,5px 5px 0 #080c1c; }
 .arcade-action > span,.arcade-action b { transform:none; }
 .arcade-action:hover { transform:translate(-2px,-2px); filter:none; background:#f2c45e; }
@@ -55,4 +60,11 @@ body::before { display:block; }
 .arena-wrap { border-color:#71839b; box-shadow:5px 5px 0 #080c1c; }
 .settings-desktop .language-toggle,.settings-menu-toggle { border-radius:0; background:#20243c; box-shadow:3px 3px 0 #080c1c; }
 .menu-home button:focus-visible,.menu-home input:focus-visible { outline:3px solid #f5e8c8; outline-offset:4px; }
+.campaign-screen { background:radial-gradient(ellipse at 50% 52%,#182d48 0,transparent 48%),radial-gradient(ellipse at 80% 18%,#2e2943 0,transparent 34%),#0d1221; }
+.campaign-heading h1 { text-shadow:3px 4px 0 #080c1c; }
+.region-card { border-radius:0; border-color:#8299ae; background:#20243c; box-shadow:4px 4px 0 #080c1c; }
+.region-start { border-color:#f2c45e; }
+.region-card > small,.planet-caption i,.campaign-footer > span i { color:#f2c45e; }
+.campaign-back,.planet-caption,.campaign-footer { border-radius:0; }
+.ring-trace { stroke-dasharray:3 10; }
 @media(max-width:620px) { .menu-header { padding-bottom:12px; }.battle-logo > strong { font-size:10vw; }.menu-hero-art::after { display:none; } }

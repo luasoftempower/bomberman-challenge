@@ -44,7 +44,7 @@ if (process.env.NODE_ENV === "production") {
     ? indexHtml.replaceAll("__PUBLIC_ORIGIN__", publicOrigin)
     : indexHtml.replace(/\s*<meta data-public-origin[^>]+>/g, "");
   app.use(express.static("dist"));
-  app.get(["/", "/r/:code"], (_request, response) => response.type("html").send(indexHtml));
+  app.get(["/", "/campaign", "/r/:code"], (_request, response) => response.type("html").send(indexHtml));
 } else {
   const { createServer: createViteServer } = await import("vite");
   const vite = await createViteServer({ server: { middlewareMode: true }, appType: "spa" });
