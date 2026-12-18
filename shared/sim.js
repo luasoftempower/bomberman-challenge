@@ -616,6 +616,8 @@ function finishIfNeeded(state) {
   // Verifica se a partida ainda está acontecendo
   // e evita fazer essa verificação logo no começo do jogo
   if (state.status !== "playing" || state.tick === 0) return;
+  // Fases da campanha com inimigos próprios (ex.: insetos da fase 2) decidem o fim fora da simulação.
+  if (state.manualFinish) return;
 
   // Pega somente os jogadores que ainda estão vivos
   const alive = state.players.filter((player) => player.alive);

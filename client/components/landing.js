@@ -78,6 +78,10 @@ export function createRoomButtonContent() {
 function roomForm() {
   return `
     <form class="arcade-menu-form" id="create-form">
+      <button class="campaign-action" id="campaign-button" type="button">
+        <span><small>${text("campaign.kicker")}</small>${text("campaign.play")}</span>
+        <b aria-hidden="true">➜</b>
+      </button>
       <button class="arcade-action create-room-action" type="submit">
         ${createRoomButtonContent()}
       </button>

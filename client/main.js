@@ -1,4 +1,10 @@
 import { characterFor } from "./identity.js";
+import { PIXEL_ICONS, pixelSvg } from "./components/pixel-icons.js";
+import { mountCampaignWorld, unmountCampaignWorld } from "./campaign-world.js";
+import { startCampaignBattle } from "./campaign-battle.js";
+import { getCampaignProgress, resetCampaignProgress, shipPartsFound } from "./campaign-progress.js";
+import { campaignPortMarkup } from "./components/campaign-port.js";
+import { drawCaptain } from "./forest-creatures.js";
 import { mountMapStudio, closeMapEditor, showMapError } from './components/map-picker.js';
 // ============================================================
 // IMPORTAÇÕES
@@ -11,6 +17,7 @@ import "./settings-menu.css";
 import { activePowers, powerLegendMarkup, powerListMarkup } from "./components/power-legend.js";
 import { brand } from "./components/brand.js";
 import { landingMarkup, createRoomButtonContent } from "./components/landing.js";
+import { campaignMarkup } from "./components/campaign.js";
 import { compactPowerupLegendMarkup, initializeGameplayGuide, paintPowerupIcons } from "./components/gameplay-guide.js";
 import { initializeMenuIntro } from "./components/menu-intro.js";
 import { REPLAY_INTRO_EVENT, settingsMenu, initializeSettingsMenu } from "./settings-menu.js";
@@ -99,6 +106,7 @@ let socket;
 
 // Informações do jogador local.
 let player = null;
+let stopCampaignBattle = null;
 
 // Último estado da partida recebido do servidor.
 let latestSnapshot = null;
@@ -530,6 +538,256 @@ function renderLanding({ forceIntro = false } = {}) {
       event.preventDefault();
       joinFromLanding();
     }
+  });
+
+  root.querySelector("#campaign-button").addEventListener("click", () => {
+    history.pushState({}, "", "/campaign");
+    renderCampaign();
+  });
+}
+
+function renderCampaign({ inside = location.hash === "#world" || location.hash === "#port" || location.hash === "#harbor" } = {}) {
+  if (location.hash === "#harbor") {
+    renderCampaignPort();
+    return;
+  }
+  unmountCampaignWorld();
+  stopCampaignBattle?.();
+  stopCampaignBattle = null;
+  closeMapEditor();
+  setMenuMusicActive(true);
+  stopVictory();
+  stopMenuMascot();
+  clearRoomTransition();
+  stopMatchIntro();
+  player = null;
+  const progress = getCampaignProgress();
+  const hasBackpack = progress.inventory.includes("captains-backpack");
+  root.innerHTML = campaignMarkup({ inside, portCleared: progress.portCleared, forestCleared: progress.forestCleared, hasBackpack, partsFound: shipPartsFound(progress) });
+  root.querySelector("#campaign-back").addEventListener("click", () => {
+    if (inside) {
+      history.pushState({}, "", "/campaign");
+      renderCampaign({ inside: false });
+    } else {
+      history.pushState({}, "", "/");
+      renderLanding();
+    }
+  });
+  root.querySelector("#campaign-reset")?.addEventListener("click", () => {
+    if (!window.confirm(t("campaign.resetConfirm"))) return;
+    resetCampaignProgress();
+    renderCampaign({ inside: false });
+  });
+  const enterPlanet = root.querySelector("#enter-planet");
+  if (enterPlanet) enterPlanet.addEventListener("click", () => {
+    root.querySelector(".campaign-screen").classList.add("entering-world");
+    enterPlanet.disabled = true;
+    window.setTimeout(() => {
+      history.pushState({}, "", "/campaign#world");
+      renderCampaign({ inside: true });
+    }, 1250);
+  });
+  const inventoryToggle = root.querySelector("#campaign-inventory-toggle");
+  const inventoryOverlay = root.querySelector("#campaign-inventory-overlay");
+  const inventoryClose = root.querySelector("#campaign-inventory-close");
+  if (inventoryToggle && inventoryOverlay && inventoryClose) {
+    let escapeHandler;
+    const closeInventory = () => {
+      inventoryOverlay.hidden = true;
+      inventoryToggle.setAttribute("aria-expanded", "false");
+      window.removeEventListener("keydown", escapeHandler);
+      inventoryToggle.focus();
+    };
+    inventoryToggle.addEventListener("click", () => {
+      const opening = inventoryOverlay.hidden;
+      inventoryOverlay.hidden = !opening;
+      inventoryToggle.setAttribute("aria-expanded", String(opening));
+      if (opening) {
+        escapeHandler = (event) => { if (event.key === "Escape") closeInventory(); };
+        window.addEventListener("keydown", escapeHandler);
+        inventoryClose.focus();
+      } else {
+        window.removeEventListener("keydown", escapeHandler);
+      }
+    });
+    inventoryClose.addEventListener("click", closeInventory);
+    root.querySelector("#campaign-inventory-backdrop")?.addEventListener("click", closeInventory);
+    const loreLabel = root.querySelector("#inventory-lore-label");
+    const loreCopy = root.querySelector("#inventory-lore-copy");
+    const slots = [...inventoryOverlay.querySelectorAll("[data-inventory-slot]")];
+    let heldSlot = null;
+    let dragJustFinished = false;
+    const loreItems = {
+      diary: { icon: pixelSvg(PIXEL_ICONS.diary), title: "campaign.diaryTitle", copy: "campaign.diaryText" },
+      hologram: { icon: pixelSvg(PIXEL_ICONS.hologram), title: "campaign.deviceTitle", copy: "campaign.captainMessage" },
+      coil: { icon: pixelSvg(PIXEL_ICONS.coil), title: "campaign.partName", copy: "campaign.partDescription" },
+    };
+    const showLore = (kind) => {
+      const item = loreItems[kind];
+      if (!item) return;
+      slots.forEach((slot) => slot.setAttribute("aria-pressed", String(slot.dataset.inventoryLore === kind)));
+      loreLabel.textContent = t(item.title);
+      loreCopy.textContent = t(item.copy);
+    };
+    const setSlotItem = (slot, kind) => {
+      const slotNumber = Number(slot.dataset.inventorySlot);
+      const hotbar = slotNumber >= 27;
+      slot.classList.toggle("minecraft-slot-filled", Boolean(kind));
+      slot.classList.toggle("inventory-lore-item", Boolean(kind));
+      slot.classList.remove("inventory-item-held");
+      if (kind) {
+        const itemKey = loreItems[kind].title;
+        slot.dataset.inventoryLore = kind;
+        slot.setAttribute("aria-label", t(itemKey));
+        slot.title = t(itemKey);
+        slot.draggable = true;
+        slot.innerHTML = `${loreItems[kind].icon}${hotbar ? `<small class="minecraft-slot-number" aria-hidden="true">${slotNumber - 26}</small>` : ""}`;
+      } else {
+        delete slot.dataset.inventoryLore;
+        slot.setAttribute("aria-label", t("campaign.emptySlot", { slot: slotNumber + 1 }));
+        slot.removeAttribute("title");
+        slot.draggable = false;
+        slot.innerHTML = hotbar ? `<small class="minecraft-slot-number" aria-hidden="true">${slotNumber - 26}</small>` : "";
+      }
+    };
+    const moveItem = (from, to) => {
+      if (!from || !to || from === to) return;
+      const sourceKind = from.dataset.inventoryLore || "";
+      const destinationKind = to.dataset.inventoryLore || "";
+      if (!sourceKind) return;
+      setSlotItem(from, destinationKind);
+      setSlotItem(to, sourceKind);
+      heldSlot = null;
+      showLore(sourceKind);
+    };
+    slots.forEach((slot) => {
+      slot.addEventListener("click", () => {
+        if (dragJustFinished) { dragJustFinished = false; return; }
+        const kind = slot.dataset.inventoryLore;
+        if (heldSlot && heldSlot !== slot) {
+          moveItem(heldSlot, slot);
+          return;
+        }
+        if (heldSlot === slot) {
+          heldSlot = null;
+          slot.classList.remove("inventory-item-held");
+          return;
+        }
+        if (kind) {
+          heldSlot = slot;
+          slot.classList.add("inventory-item-held");
+          showLore(kind);
+        }
+      });
+      slot.addEventListener("dragstart", (event) => {
+        if (!slot.dataset.inventoryLore) { event.preventDefault(); return; }
+        heldSlot = slot;
+        event.dataTransfer?.setData("text/plain", slot.dataset.inventorySlot);
+        if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
+      });
+      slot.addEventListener("dragover", (event) => { if (heldSlot && heldSlot !== slot) event.preventDefault(); });
+      slot.addEventListener("drop", (event) => {
+        event.preventDefault();
+        if (!heldSlot) return;
+        moveItem(heldSlot, slot);
+        dragJustFinished = true;
+      });
+      slot.addEventListener("dragend", () => {
+        slots.forEach((entry) => entry.classList.remove("inventory-item-held"));
+        heldSlot = null;
+      });
+    });
+  }
+  if (inside) mountCampaignWorld(root, (stageId) => {
+    unmountCampaignWorld();
+    history.pushState({}, "", `/campaign#${stageId}`);
+    stopCampaignBattle = startCampaignBattle(root, () => {
+      stopCampaignBattle = null;
+      history.pushState({}, "", "/campaign#world");
+      renderCampaign({ inside: true });
+    }, { stageId });
+  }, {
+    portCleared: progress.portCleared,
+    forestCleared: progress.forestCleared,
+    onPortInteract: () => {
+      history.pushState({}, "", "/campaign#harbor");
+      renderCampaignPort();
+    },
+  });
+}
+
+function renderCampaignPort() {
+  unmountCampaignWorld();
+  stopCampaignBattle?.();
+  stopCampaignBattle = null;
+  closeMapEditor();
+  setMenuMusicActive(true);
+  stopVictory();
+  stopMenuMascot();
+  clearRoomTransition();
+  stopMatchIntro();
+  player = null;
+  const progress = getCampaignProgress();
+  const hasBackpack = progress.inventory.includes("captains-backpack");
+  root.innerHTML = campaignPortMarkup({ hasBackpack, partsFound: shipPartsFound(progress), hasCaptain: progress.forestCleared });
+  const portCaptain = root.querySelector("#port-captain-canvas")?.getContext("2d");
+  if (portCaptain) drawCaptain(portCaptain, 24, 40, 0);
+  root.querySelector("#campaign-port-back").addEventListener("click", () => {
+    history.pushState({}, "", "/campaign#world");
+    renderCampaign({ inside: true });
+  });
+  mountShipScanner(root);
+}
+
+/**
+ * Examinar o navio: o holograma da mochila varre o casco, marca os sinais
+ * das peças um a um e escreve o resultado numa caixa de diálogo arcade.
+ */
+function mountShipScanner(root) {
+  const button = root.querySelector("#campaign-inspect-ship");
+  const scene = root.querySelector("#port-ship-scene");
+  const status = root.querySelector("#ship-scan-status");
+  const result = root.querySelector("#campaign-inspect-result");
+  const typed = root.querySelector("#campaign-inspect-typed");
+  if (!button || !scene || !status || !result || !typed) return;
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const message = t("campaign.examineShipResult");
+  let timer = 0;
+  let typing = 0;
+  button.addEventListener("click", () => {
+    clearTimeout(timer);
+    clearInterval(typing);
+    scene.classList.remove("is-scanned");
+    result.hidden = true;
+    result.classList.remove("is-done");
+    typed.textContent = "";
+    void scene.offsetWidth;
+    scene.classList.add("is-scanning");
+    status.textContent = t("campaign.scanning");
+    button.disabled = true;
+    timer = window.setTimeout(() => {
+      if (!scene.isConnected) return;
+      scene.classList.remove("is-scanning");
+      scene.classList.add("is-scanned");
+      status.textContent = t("campaign.scanComplete");
+      result.hidden = false;
+      const finish = () => {
+        clearInterval(typing);
+        typed.textContent = message;
+        result.classList.add("is-done");
+        button.disabled = false;
+        button.querySelector("span").textContent = t("campaign.scanAgain");
+      };
+      if (reducedMotion) { finish(); return; }
+      let index = 0;
+      typing = window.setInterval(() => {
+        if (!typed.isConnected) { clearInterval(typing); return; }
+        index += 1;
+        typed.textContent = message.slice(0, index);
+        if (index >= message.length) finish();
+      }, 24);
+      result.onclick = finish;
+    }, reducedMotion ? 0 : 1900);
   });
 }
 
@@ -1365,6 +1623,8 @@ window.addEventListener(
 
     if (code) {
       renderDirectJoin(code);
+    } else if (location.pathname === "/campaign") {
+      renderCampaign();
     } else {
       renderLanding();
     }
@@ -1378,6 +1638,8 @@ const initialRoom =
 
 if (initialRoom) {
   renderDirectJoin(initialRoom);
+} else if (location.pathname === "/campaign") {
+  renderCampaign();
 } else {
   renderLanding();
 }

@@ -1,8 +1,12 @@
 import { drawArenaProp, isArenaArtReady } from "./arena-art.js";
 import { drawEnergyTile } from './map-art.js';
+import { drawForestAmbience, drawForestCanopies, drawForestGroundDetails, drawForestHedge, drawForestPillar, drawForestStump } from "./forest-art.js";
+import { drawCaptainCage, drawForestInsect } from "./forest-creatures.js";
+import { drawHarborAmbience, drawHarborRobot, drawHarborRobotWreck, drawHarborStatic, drawHarborWaterDetails } from "./harbor-art.js";
 import { CHARACTERS, drawCyborg, drawCharge } from "./identity.js";
+import { STEP_LENGTH } from "./cyborg-walk.js";
 import { arenaDimensions, isArenaBoundary } from "../shared/arena.js";
-import { BLAST_SECONDS, CRATE, PLAYER_COLORS, TILE_SIZE, VOID, WALL } from "../shared/constants.js";
+import { BLAST_SECONDS, CRATE, EMPTY, PLAYER_COLORS, TILE_SIZE, VOID, WALL } from "../shared/constants.js";
 
 // Os mapas são fracos (WeakMap): quando a tela remove um canvas, o navegador
 // pode liberar automaticamente o contexto e o cache associados a ele.
@@ -11,6 +15,13 @@ const staticArenaLayers = new WeakMap();
 // Reutilizado entre quadros para não criar Set e strings intermediárias com
 // map() durante cada desenho da arena.
 const liveDischargeKeys = new Set();
+const harborWaterFrames = Array.from({ length: 6 }, (_, index) => {
+  const image = new Image();
+  image.src = `/raivolt-water-0${index + 1}.png`;
+  return image;
+});
+const forestGrassSprite = new Image();
+forestGrassSprite.src = "/raivolt-forest-grass.png";
 
 const px = (context, color, x, y, width, height) => {
   context.fillStyle = color;
@@ -53,6 +64,64 @@ function drawCrate(context,left,top) {
  r('#67584f',8,26,10,1);r('#67584f',22,26,10,1);
 }
 
+function drawForestFloor(context,left,top,x,y) {
+  const shade = (x * 13 + y * 7) % 3;
+  px(context, '#12232c', left, top, 40, 40);
+  px(context, shade === 0 ? '#27434a' : '#2b484e', left + 1, top + 1, 38, 38);
+  px(context, '#3b6260', left + 3, top + 4, 7, 2);
+  px(context, '#1b343d', left + 20, top + 6, 12, 2);
+  px(context, '#46716b', left + 24, top + 10, 5, 2);
+  px(context, '#18323b', left + 4, top + 17, 10, 2);
+  px(context, '#426b69', left + 11, top + 26, 7, 2);
+  px(context, '#19343c', left + 27, top + 30, 8, 2);
+  if ((x * 5 + y * 3) % 3 === 0) {
+    px(context, '#77a18d', left + 7, top + 9, 2, 3);
+    px(context, '#5d928b', left + 9, top + 8, 2, 2);
+    px(context, '#83a996', left + 30, top + 22, 2, 3);
+  } else {
+    px(context, '#68918e', left + 22, top + 14, 2, 3);
+    px(context, '#709b94', left + 24, top + 13, 2, 2);
+    px(context, '#5d8989', left + 6, top + 31, 2, 2);
+  }
+  if ((x + y) % 4 === 0) px(context, '#81aaa0', left + 17, top + 20, 2, 2);
+}
+
+function drawForestBoundary(context,left,top,x,y,columns,rows) {
+  const horizontal=x>0&&x<columns-1;
+  const upper=y===0;
+  px(context,'#2c241d',left,top,40,40);
+  if (horizontal) {
+    px(context,'#533a25',left+1,top+2,38,36);
+    px(context,'#8a5b31',left+3,top+4,34,30);
+    px(context,'#b77a3b',left+4,top+5,32,5);
+    px(context,'#634329',left+3,top+14,34,3);
+    px(context,'#a66c36',left+4,top+19,32,8);
+    px(context,'#583b28',left+3,top+29,34,5);
+    px(context,'#d3984b',left+5,top+6,2,27);
+    px(context,'#d3984b',left+32,top+6,2,27);
+    if (upper) {
+      drawForestHedge(context,left,top-2,40,20,x,y);
+      px(context,'#32251c',left,top+15,40,3);
+    } else {
+      for (const [dx,dw] of [[4,5],[17,4],[30,6]]) {
+        px(context,'#2e7c36',left+dx,top-1,dw,8);
+        px(context,'#70a943',left+dx+1,top,dw-2,3);
+      }
+    }
+  } else {
+    const leftEdge=x===0;
+    drawForestHedge(context,left,top,40,40,x,y);
+    px(context,'#35271c',left+(leftEdge?17:3),top,20,40);
+    px(context,'#704627',left+(leftEdge?20:6),top+2,14,36);
+    px(context,'#a36a35',left+(leftEdge?21:7),top+3,3,33);
+    px(context,'#553821',left+(leftEdge?31:17),top+2,3,36);
+    px(context,'#c28b45',left+(leftEdge?22:8),top+5,8,2);
+    px(context,'#432e20',left+(leftEdge?21:7),top+18,13,2);
+  }
+  px(context,'#1c201a',left,top,40,2);
+}
+
+
 /**
  * Desenha piso, paredes e caixas uma única vez em um canvas auxiliar.
  * A camada só é refeita quando a string da grade muda, como após uma explosão.
@@ -61,7 +130,12 @@ function drawCrate(context,left,top) {
  */
 function staticArenaLayer(canvas, grid, arenaType, columns, rows, width, height, state) {
   const themed = state.mapId && state.mapId !== 'original';
-  const key = `${arenaType}:${isArenaArtReady()}:${grid}:${state.mapTheme}:${state.blockColors}`;
+  const harbor = state.mapTheme === 'harbor';
+  const forest = state.mapTheme === 'forest';
+  const forestArtworkReady = forest && forestGrassSprite.complete && forestGrassSprite.naturalWidth;
+  // A jaula da fase 2 ocupa uma célula de toco, mas é desenhada à parte (camada animada).
+  const cageTile = state.forestStage?.cage;
+  const key = `${arenaType}:${isArenaArtReady()}:${forestArtworkReady}:${grid}:${state.mapTheme}:${state.blockColors}:${cageTile ? `${cageTile.x},${cageTile.y}` : ''}`;
   const cached = staticArenaLayers.get(canvas);
   if (cached?.key === key && cached.width === width && cached.height === height) {
     return cached.canvas;
@@ -73,6 +147,15 @@ function staticArenaLayer(canvas, grid, arenaType, columns, rows, width, height,
   const context = layer.getContext("2d", { alpha: false });
   context.imageSmoothingEnabled = false;
   px(context, "#07111c", 0, 0, width, height);
+  if (forest && forestGrassSprite.complete && forestGrassSprite.naturalWidth) {
+    // Use the grass sprite as one large continuous surface instead of
+    // shrinking the same square into every 40px cell.
+    context.drawImage(forestGrassSprite, 0, 0, width, height);
+    context.globalCompositeOperation = 'source-atop';
+    context.fillStyle = 'rgba(79,130,101,.30)';
+    context.fillRect(0,0,width,height);
+    context.globalCompositeOperation = 'source-over';
+  }
 
   for (let y = 0; y < rows; y += 1) {
     for (let x = 0; x < columns; x += 1) {
@@ -84,14 +167,50 @@ function staticArenaLayer(canvas, grid, arenaType, columns, rows, width, height,
         drawEnergyTile(context, tile, left, top, state.mapTheme, state.blockColors?.[y * columns + x]);
         continue;
       }
-      drawFloor(context, left, top, x, y);
+      if (harbor) continue;
+      if (forest) {
+        if (!forestGrassSprite.complete || !forestGrassSprite.naturalWidth) drawForestFloor(context, left, top, x, y);
+      }
+      else drawFloor(context, left, top, x, y);
+      if (forest) continue;
       if (tile === WALL) drawWall(context, left, top, isArenaBoundary(arenaType, x, y));
       else if (tile === CRATE) drawCrate(context, left, top);
     }
   }
 
+  if (harbor) drawHarborStatic(context, grid, columns, rows);
+
+  if (forest) {
+    drawForestGroundDetails(context, grid, columns, rows);
+    for (let y = 0; y < rows; y += 1) {
+      for (let x = 0; x < columns; x += 1) {
+        const tile = grid[y * columns + x];
+        if (tile === WALL) {
+          if (isArenaBoundary(arenaType, x, y)) drawForestBoundary(context,x*TILE_SIZE,y*TILE_SIZE,x,y,columns,rows);
+          else drawForestPillar(context,x*TILE_SIZE,y*TILE_SIZE,x,y);
+        } else if (tile === CRATE && !(cageTile?.x === x && cageTile?.y === y)) drawForestStump(context,x*TILE_SIZE,y*TILE_SIZE,x,y);
+      }
+    }
+  }
+
   staticArenaLayers.set(canvas, { key, width, height, canvas: layer });
   return layer;
+}
+
+function drawHarborWater(context, grid, columns, rows, animationTime) {
+  const frame = harborWaterFrames[Math.floor(animationTime * 12) % harborWaterFrames.length];
+  for (let y = 0; y < rows; y += 1) {
+    for (let x = 0; x < columns; x += 1) {
+      if (grid[y * columns + x] !== VOID) continue;
+      const left = x * TILE_SIZE, top = y * TILE_SIZE;
+      if (frame.complete && frame.naturalWidth) context.drawImage(frame, left, top, TILE_SIZE, TILE_SIZE);
+      else {
+        px(context, '#0875bd', left, top, TILE_SIZE, TILE_SIZE);
+        px(context, '#33c9ef', left + 5, top + 8, 8, 2);
+        px(context, '#07518f', left + 20, top + 25, 10, 2);
+      }
+    }
+  }
 }
 
 const POWERUP_COLORS = {
@@ -261,24 +380,31 @@ function motionFor(player, animationTime) {
  if(distance>.02)direction=Math.abs(dx)>=Math.abs(dy)?(dx>0?'right':'left'):(dy>0?'down':'up');
  const lastMoved=distance>.02?animationTime:(previous?.lastMoved??-Infinity);
  const moving=animationTime-lastMoved<.12;
- const walkStartedAt=moving?(previous?.moving?previous.walkStartedAt:animationTime):0;
- // Cycle all four full-body poses, then reverse through them so arms and legs
- // swing together without abruptly snapping back to the first pose.
- const frame=moving?Math.floor((animationTime-walkStartedAt)*25)%12:0;
- spriteMotion.set(player.id,{x:player.x,y:player.y,direction,lastMoved,moving,walkStartedAt});
+ // Drive the walk cycle by distance travelled (4 frames per footstep), so the
+ // feet keep pace with the ground at any speed, power-ups included. Jumps
+ // larger than a tile (respawns, teleports) do not count as walking.
+ const stepped=distance<TILE_SIZE?distance:0;
+ const walked=moving?(previous?.moving?previous.walked:STEP_LENGTH/4)+stepped:0;
+ // Left unwrapped: sprites take it modulo their own cycle length.
+ const frame=moving?Math.floor(walked/STEP_LENGTH*4):0;
+ spriteMotion.set(player.id,{x:player.x,y:player.y,direction,lastMoved,moving,walked});
  return {direction,moving,frame};
 }
 
-function drawKnockedOutPlayer(context, player, palette) {
+function drawKnockedOutPlayer(context, player, palette, mapTheme) {
+ if (mapTheme === 'harbor' && player.kind === 'bot') {
+   drawHarborRobotWreck(context, player, performance.now() / 1000);
+   return;
+ }
  context.save(); context.globalAlpha = 0.72;
  context.translate(Math.round(player.x), Math.round(player.y)+5);
  context.rotate(-Math.PI/2); context.scale(0.72,0.72);
  drawCyborg(context,0,0,palette,{mood:'crying'}); context.restore();
 }
 
-function drawPlayer(context, player, palette, animationTime) {
+function drawPlayer(context, player, palette, animationTime, mapTheme) {
   if (!player.alive && !player.edgeActive) {
-    drawKnockedOutPlayer(context, player, palette);
+    drawKnockedOutPlayer(context, player, palette, mapTheme);
     return;
   }
 
@@ -296,9 +422,11 @@ function drawPlayer(context, player, palette, animationTime) {
     context.globalAlpha = 1;
   }
 
-  px(context, "rgba(0,0,0,.42)", x - 13, y + 12, 26, 5);
+  const harborBot = mapTheme === 'harbor' && player.kind === 'bot';
+  if (!harborBot) px(context, "rgba(0,0,0,.42)", x - 13, y + 12, 26, 5);
 
-  drawCyborg(context, x, y, palette, motion);
+  if (harborBot) drawHarborRobot(context, x, y, player.slot, motion, animationTime);
+  else drawCyborg(context, x, y, palette, motion);
   if (player.edgeActive) {
     context.strokeStyle = "#55dff7";
     context.lineWidth = 2;
@@ -313,7 +441,7 @@ function drawPlayer(context, player, palette, animationTime) {
   context.textBaseline = "bottom";
   context.shadowColor = "#05070d";
   context.shadowBlur = 0;
-  context.fillText(player.name, x, y - 29);
+  context.fillText(player.name, x, y - (harborBot ? 44 : 29));
 }
 
 function drawVictoryMascot(context, palette, elapsed) {
@@ -410,6 +538,12 @@ export function startVictoryAnimation(canvas, slot = 0) {
   return () => cancelAnimationFrame(animationFrameId);
 }
 
+let reducedMotionQuery = null;
+function prefersReducedMotion() {
+  reducedMotionQuery ??= typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : null;
+  return Boolean(reducedMotionQuery?.matches);
+}
+
 export function renderGame(canvas, state) {
   if (!state) return;
   let context = gameContexts.get(canvas);
@@ -433,11 +567,27 @@ export function renderGame(canvas, state) {
     0,
     0,
   );
+  if (state.mapTheme === 'harbor') {
+    drawHarborWater(context, grid, columns, rows, animationTime);
+    drawHarborWaterDetails(context, grid, columns, rows, prefersReducedMotion() ? 0 : animationTime);
+  }
   for (const powerup of state.powerups || []) drawPowerup(context, powerup, animationTime);
   liveDischargeKeys.clear();
   for (const { x, y } of state.blasts || []) liveDischargeKeys.add(`${x},${y}`);
   for (const blast of state.blasts || []) drawBlast(context, blast, animationTime, liveDischargeKeys);
   for (const bomb of state.bombs || []) drawBomb(context, bomb, animationTime);
-  for (const player of state.players || []) drawPlayer(context, player, CHARACTER_PALETTES[player.slot] || CHARACTER_PALETTES[0], animationTime);
+  const forestStage = state.forestStage;
+  if (forestStage?.cage) drawCaptainCage(context, forestStage.cage, animationTime);
+  for (const player of state.players || []) drawPlayer(context, player, CHARACTER_PALETTES[player.slot] || CHARACTER_PALETTES[0], animationTime, state.mapTheme);
+  for (const enemy of forestStage?.enemies || []) drawForestInsect(context, enemy, animationTime);
+  if (state.mapTheme === 'forest') {
+    const occupants = [];
+    for (const player of state.players || []) if (player.alive) occupants.push(player);
+    for (const enemy of forestStage?.enemies || []) occupants.push(enemy);
+    for (const bomb of state.bombs || []) occupants.push({ x: (bomb.x + 0.5) * TILE_SIZE, y: (bomb.y + 0.5) * TILE_SIZE });
+    drawForestCanopies(context, grid, columns, rows, animationTime, occupants);
+    drawForestAmbience(context, width, height, animationTime, { reducedMotion: prefersReducedMotion() });
+  }
+  if (state.mapTheme === 'harbor') drawHarborAmbience(context, width, height, animationTime, { reducedMotion: prefersReducedMotion() });
   for (const block of state.fallingBlocks || []) drawFallingBlock(context, block, animationTime);
 }
