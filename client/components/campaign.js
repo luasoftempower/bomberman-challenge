@@ -1,6 +1,11 @@
 import { attr, text } from "../i18n/index.js";
 import { settingsMenu } from "../settings-menu.js";
 import { brand } from "./brand.js";
+import { PIXEL_ICONS, pixelSvg } from "./pixel-icons.js";
+import { stageMarker } from "./stage-marker.js";
+
+// Onde o capitão fica no mapa da ilha depois de resgatado (pés), ao lado do marcador do porto.
+const CAPTAIN_SPOT = { x: 828, y: 308 };
 
 const forestTreeSprites = [
   ["oak", 385, 430, 165, 170], ["blue-pine", 505, 425, 155, 175], ["birch", 600, 420, 90, 180], ["oak", 600, 435, 140, 165],
@@ -14,10 +19,11 @@ function forestGroveMarkup() {
   return forestTreeSprites.map(([kind, x, y, width, height]) => `<image class="forest-tree forest-tree-${kind}" href="/raivolt-forest-${sprites[kind]}.png" x="${x}" y="${y}" width="${width}" height="${height}" preserveAspectRatio="none"/>`).join("");
 }
 
-function inventoryMarkup() {
+function inventoryMarkup({ hasCoil = false } = {}) {
   const inventorySlots = Array.from({ length: 27 }, (_, index) => {
-    if (index === 0) return `<button class="minecraft-slot minecraft-slot-filled inventory-lore-item" type="button" data-inventory-slot="${index}" data-inventory-lore="diary" aria-pressed="true" draggable="true" ${attr("aria-label", "campaign.diaryTitle")} ${attr("title", "campaign.diaryTitle")}><span aria-hidden="true">📓</span></button>`;
-    if (index === 1) return `<button class="minecraft-slot minecraft-slot-filled inventory-lore-item" type="button" data-inventory-slot="${index}" data-inventory-lore="hologram" aria-pressed="false" draggable="true" ${attr("aria-label", "campaign.deviceTitle")} ${attr("title", "campaign.deviceTitle")}><span aria-hidden="true">📡</span></button>`;
+    if (index === 2 && hasCoil) return `<button class="minecraft-slot minecraft-slot-filled inventory-lore-item" type="button" data-inventory-slot="${index}" data-inventory-lore="coil" aria-pressed="false" draggable="true" ${attr("aria-label", "campaign.partName")} ${attr("title", "campaign.partName")}>${pixelSvg(PIXEL_ICONS.coil)}</button>`;
+    if (index === 0) return `<button class="minecraft-slot minecraft-slot-filled inventory-lore-item" type="button" data-inventory-slot="${index}" data-inventory-lore="diary" aria-pressed="true" draggable="true" ${attr("aria-label", "campaign.diaryTitle")} ${attr("title", "campaign.diaryTitle")}>${pixelSvg(PIXEL_ICONS.diary)}</button>`;
+    if (index === 1) return `<button class="minecraft-slot minecraft-slot-filled inventory-lore-item" type="button" data-inventory-slot="${index}" data-inventory-lore="hologram" aria-pressed="false" draggable="true" ${attr("aria-label", "campaign.deviceTitle")} ${attr("title", "campaign.deviceTitle")}>${pixelSvg(PIXEL_ICONS.hologram)}</button>`;
     return `<button class="minecraft-slot" type="button" data-inventory-slot="${index}" ${attr("aria-label", "campaign.emptySlot", { slot: index + 1 })}></button>`;
   }).join("");
   const hotbarSlots = Array.from({ length: 9 }, (_, index) => `<button class="minecraft-slot minecraft-hotbar-slot" type="button" data-inventory-slot="${index + 27}" ${attr("aria-label", "campaign.emptySlot", { slot: index + 28 })}><small class="minecraft-slot-number" aria-hidden="true">${index + 1}</small></button>`).join("");
@@ -75,26 +81,32 @@ function planetMarkup() {
         </div></div>
         <div class="planet-hint"><i>↗</i><span>${text("campaign.tapPlanet")}</span></div>
       </section>
-      <footer class="campaign-footer"><span><i></i>${text("campaign.worldSelect")}</span><b>${text("campaign.firstWorld")}</b></footer>
+      <footer class="campaign-footer"><span><i></i>${text("campaign.worldSelect")}</span><button id="campaign-reset" class="campaign-reset" type="button" ${attr("title", "campaign.resetHint")}>↺ ${text("campaign.reset")}</button><b>${text("campaign.firstWorld")}</b></footer>
       <div class="planet-entry-overlay" aria-hidden="true"><b>${text("campaign.entering")}</b><i></i></div>
     </main>`;
 }
 
-function stagesMarkup({ portCleared = false, hasBackpack = false } = {}) {
-  const stageNode = `<g id="port-stage-node" class="atlas-stage atlas-current port-stage ${portCleared ? "port-repaired-unlocked" : ""}" transform="translate(770 294)">
-    <circle class="stage-halo" r="20"/><circle class="port-stage-outer" r="13"/><circle class="stage-badge" r="8"/>
-    <circle class="port-stage-core" r="3"/><text class="stage-index" y="3">${portCleared ? "⚓" : "1"}</text>
-    <rect class="stage-label-bg port-stage-label" x="-108" y="25" width="216" height="45" rx="11"/>
-    <foreignObject class="stage-label-box" x="-103" y="27" width="206" height="22"><div xmlns="http://www.w3.org/1999/xhtml" class="atlas-label">${text(portCleared ? "campaign.shipwreck" : "campaign.stageOne")}</div></foreignObject>
-    <foreignObject class="stage-state-box" x="-103" y="48" width="206" height="18"><div id="port-stage-state" xmlns="http://www.w3.org/1999/xhtml" class="atlas-state">${text(portCleared ? "campaign.shipNeedsRepair" : "campaign.stageAvailable")}</div></foreignObject>
-  </g>`;
-  const forestNode = `<g id="forest-stage-node" class="atlas-stage forest-stage ${portCleared ? "atlas-current" : "atlas-locked"}" transform="translate(630 690)">
-    <circle class="stage-halo" r="24"/><circle class="forest-stage-outer" r="16"/><circle class="stage-badge" r="10"/>
-    ${portCleared ? `<text class="stage-index" y="3">2</text>` : `<g class="forest-lock-icon" aria-hidden="true"><path d="M-2 -1v-3a2 2 0 0 1 4 0v3"/><rect x="-4" y="-1" width="8" height="7" rx="1"/><circle cx="0" cy="2" r=".8"/></g>`}
-    <rect class="stage-label-bg forest-stage-label" x="-104" y="24" width="208" height="45" rx="11"/>
-    <foreignObject class="stage-label-box" x="-100" y="26" width="200" height="22"><div xmlns="http://www.w3.org/1999/xhtml" class="atlas-label">${text("campaign.forestStage")}</div></foreignObject>
-    <foreignObject class="stage-state-box" x="-100" y="47" width="200" height="18"><div id="forest-stage-state" xmlns="http://www.w3.org/1999/xhtml" class="atlas-state">${text(portCleared ? "campaign.forestAvailable" : "campaign.forestLocked")}</div></foreignObject>
-  </g>`;
+function stagesMarkup({ portCleared = false, forestCleared = false, hasBackpack = false, partsFound = 0 } = {}) {
+  const partsLabel = text("campaign.shipPartsCount", { found: partsFound, total: 4 });
+  const stageNode = stageMarker({
+    id: "port-stage-node", stateId: "port-stage-state", kind: "port",
+    state: portCleared ? "ship" : "open", glyph: portCleared ? "anchor" : 1,
+    x: 770, y: 294, plateWidth: 190,
+    label: text(portCleared ? "campaign.shipwreck" : "campaign.stageOne"),
+  });
+  const forestNode = stageMarker({
+    id: "forest-stage-node", stateId: "forest-stage-state", kind: "forest",
+    state: !portCleared ? "locked" : forestCleared ? "cleared" : "open",
+    glyph: !portCleared ? "lock" : forestCleared ? "check" : 2,
+    x: 630, y: 690,
+    label: text("campaign.forestStage"),
+    sublabel: !portCleared ? text("campaign.forestLocked") : forestCleared ? text("campaign.forestRescued") : "",
+    plateWidth: portCleared && !forestCleared ? 200 : 230,
+  });
+  // Depois de liberto no bosque, o capitão passa a esperar no porto, ao lado do cais.
+  const captainNode = forestCleared
+    ? `<foreignObject id="campaign-port-captain" class="campaign-port-captain" x="${CAPTAIN_SPOT.x - 24}" y="${CAPTAIN_SPOT.y - 40}" width="48" height="42" ${attr("aria-label", "campaign.captainAlt")}><canvas id="campaign-port-captain-canvas" width="48" height="42"></canvas></foreignObject>`
+    : "";
   return `
     <main class="campaign-screen stage-screen">
       <div class="campaign-stars" aria-hidden="true"></div>
@@ -107,11 +119,13 @@ function stagesMarkup({ portCleared = false, hasBackpack = false } = {}) {
           <image class="campaign-broken-ship" href="/raivolt-broken-ship.png" x="805" y="132" width="350" height="234" preserveAspectRatio="xMidYMid meet" />
           <foreignObject id="campaign-walker" class="campaign-walker" x="380" y="466" width="40" height="56" aria-label="Personagem do jogador"><canvas id="campaign-walker-canvas" width="40" height="56"></canvas></foreignObject>
           <g class="forest-grove" ${attr("aria-label", "campaign.forestAlt")}>${forestGroveMarkup()}</g>
+          ${captainNode}
           ${stageNode}
           ${forestNode}
         </svg>
-        <div class="world-notice" aria-live="polite"><span id="world-walk-help">${text("campaign.walkHelp")}</span><div id="world-arrival" class="world-arrival-card" hidden><strong id="world-arrival-title">${text(portCleared ? "campaign.shipAtPort" : "campaign.stageSelected")}</strong><button id="enter-port-stage" type="button">${text(portCleared ? "campaign.interactShip" : "campaign.enterStage")}</button></div></div>
-        ${hasBackpack ? `<button id="campaign-inventory-toggle" class="campaign-inventory-toggle" type="button" ${attr("aria-label", "campaign.inventory")} ${attr("title", "campaign.inventory")} aria-haspopup="dialog" aria-expanded="false"><svg aria-hidden="true" viewBox="0 0 32 32" focusable="false"><path class="bag-shadow" d="M10 7V5h3v2h6V5h3v2h3v3h2v14h-2v3H7v-3H5V10h2V7z"/><path class="bag-body" d="M10 8V6h3v2h6V6h3v2h3v3h2v13h-2v3H7v-3H5V11h2V8z"/><path class="bag-flap" d="M9 11h14v5H9z"/><path class="bag-pocket" d="M11 17h10v6H11z"/><path class="bag-highlight" d="M8 12v9m2-12h2m12 2v9"/><path class="bag-buckle" d="M14 17h4v3h-4z"/></svg></button>${inventoryMarkup()}` : ""}
+        <div class="world-notice" aria-live="polite"><span id="world-walk-help">${text("campaign.walkHelp")}</span><div id="world-arrival" class="world-arrival-card" hidden><strong id="world-arrival-title">${text(portCleared ? "campaign.shipAtPort" : "campaign.stageSelected")}</strong></div></div>
+        <div id="stage-play-prompt" class="stage-play-prompt" hidden><button id="enter-port-stage" type="button">${text(portCleared ? "campaign.interactShip" : "campaign.enterStage")}</button></div>
+        ${hasBackpack ? `<button id="campaign-inventory-toggle" class="campaign-inventory-toggle" type="button" ${attr("aria-label", "campaign.inventory")} ${attr("title", "campaign.inventory")} aria-haspopup="dialog" aria-expanded="false">${pixelSvg(PIXEL_ICONS.backpack)}<span aria-hidden="true">${text("campaign.inventoryShort")}</span></button>${inventoryMarkup({ hasCoil: partsFound > 0 })}` : ""}
         <div class="world-controls" role="group" ${attr("aria-label", "campaign.touchControls")}>
           <button class="world-control world-up" type="button" data-world-direction="up" ${attr("aria-label", "campaign.moveUp")}>▲</button>
           <button class="world-control world-left" type="button" data-world-direction="left" ${attr("aria-label", "campaign.moveLeft")}>◀</button>
@@ -121,10 +135,10 @@ function stagesMarkup({ portCleared = false, hasBackpack = false } = {}) {
         </div>
         <div class="stage-map-title"><span>✦</span>${text("campaign.world")}</div>
       </section>
-      <footer class="campaign-footer"><span><i></i>${text(portCleared ? "campaign.portUnlocked" : "campaign.progress")}</span><b>${portCleared ? text("campaign.shipNeedsParts") : `0 / 1 ${text("campaign.stages")}`}</b></footer>
+      <footer class="campaign-footer"><span><i></i>${text(portCleared ? "campaign.portUnlocked" : "campaign.progress")}</span><b>${portCleared ? partsLabel : `0 / 2 ${text("campaign.stages")}`}</b></footer>
     </main>`;
 }
 
-export function campaignMarkup({ inside = false, portCleared = false, hasBackpack = false } = {}) {
-  return inside ? stagesMarkup({ portCleared, hasBackpack }) : planetMarkup();
+export function campaignMarkup({ inside = false, portCleared = false, forestCleared = false, hasBackpack = false, partsFound = 0 } = {}) {
+  return inside ? stagesMarkup({ portCleared, forestCleared, hasBackpack, partsFound }) : planetMarkup();
 }

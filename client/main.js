@@ -1,8 +1,10 @@
 import { characterFor } from "./identity.js";
+import { PIXEL_ICONS, pixelSvg } from "./components/pixel-icons.js";
 import { mountCampaignWorld, unmountCampaignWorld } from "./campaign-world.js";
 import { startCampaignBattle } from "./campaign-battle.js";
-import { getCampaignProgress } from "./campaign-progress.js";
+import { getCampaignProgress, resetCampaignProgress, shipPartsFound } from "./campaign-progress.js";
 import { campaignPortMarkup } from "./components/campaign-port.js";
+import { drawCaptain } from "./forest-creatures.js";
 import { mountMapStudio, closeMapEditor, showMapError } from './components/map-picker.js';
 // ============================================================
 // IMPORTAÇÕES
@@ -561,7 +563,7 @@ function renderCampaign({ inside = location.hash === "#world" || location.hash =
   player = null;
   const progress = getCampaignProgress();
   const hasBackpack = progress.inventory.includes("captains-backpack");
-  root.innerHTML = campaignMarkup({ inside, portCleared: progress.portCleared, hasBackpack });
+  root.innerHTML = campaignMarkup({ inside, portCleared: progress.portCleared, forestCleared: progress.forestCleared, hasBackpack, partsFound: shipPartsFound(progress) });
   root.querySelector("#campaign-back").addEventListener("click", () => {
     if (inside) {
       history.pushState({}, "", "/campaign");
@@ -570,6 +572,11 @@ function renderCampaign({ inside = location.hash === "#world" || location.hash =
       history.pushState({}, "", "/");
       renderLanding();
     }
+  });
+  root.querySelector("#campaign-reset")?.addEventListener("click", () => {
+    if (!window.confirm(t("campaign.resetConfirm"))) return;
+    resetCampaignProgress();
+    renderCampaign({ inside: false });
   });
   const enterPlanet = root.querySelector("#enter-planet");
   if (enterPlanet) enterPlanet.addEventListener("click", () => {
@@ -610,12 +617,17 @@ function renderCampaign({ inside = location.hash === "#world" || location.hash =
     const slots = [...inventoryOverlay.querySelectorAll("[data-inventory-slot]")];
     let heldSlot = null;
     let dragJustFinished = false;
+    const loreItems = {
+      diary: { icon: pixelSvg(PIXEL_ICONS.diary), title: "campaign.diaryTitle", copy: "campaign.diaryText" },
+      hologram: { icon: pixelSvg(PIXEL_ICONS.hologram), title: "campaign.deviceTitle", copy: "campaign.captainMessage" },
+      coil: { icon: pixelSvg(PIXEL_ICONS.coil), title: "campaign.partName", copy: "campaign.partDescription" },
+    };
     const showLore = (kind) => {
-      if (!kind) return;
-      const hologram = kind === "hologram";
+      const item = loreItems[kind];
+      if (!item) return;
       slots.forEach((slot) => slot.setAttribute("aria-pressed", String(slot.dataset.inventoryLore === kind)));
-      loreLabel.textContent = t(hologram ? "campaign.deviceTitle" : "campaign.diaryTitle");
-      loreCopy.textContent = t(hologram ? "campaign.captainMessage" : "campaign.diaryText");
+      loreLabel.textContent = t(item.title);
+      loreCopy.textContent = t(item.copy);
     };
     const setSlotItem = (slot, kind) => {
       const slotNumber = Number(slot.dataset.inventorySlot);
@@ -624,12 +636,12 @@ function renderCampaign({ inside = location.hash === "#world" || location.hash =
       slot.classList.toggle("inventory-lore-item", Boolean(kind));
       slot.classList.remove("inventory-item-held");
       if (kind) {
-        const itemKey = kind === "hologram" ? "campaign.deviceTitle" : "campaign.diaryTitle";
+        const itemKey = loreItems[kind].title;
         slot.dataset.inventoryLore = kind;
         slot.setAttribute("aria-label", t(itemKey));
         slot.title = t(itemKey);
         slot.draggable = true;
-        slot.innerHTML = `<span aria-hidden="true">${kind === "hologram" ? "📡" : "📓"}</span>${hotbar ? `<small class="minecraft-slot-number" aria-hidden="true">${slotNumber - 26}</small>` : ""}`;
+        slot.innerHTML = `${loreItems[kind].icon}${hotbar ? `<small class="minecraft-slot-number" aria-hidden="true">${slotNumber - 26}</small>` : ""}`;
       } else {
         delete slot.dataset.inventoryLore;
         slot.setAttribute("aria-label", t("campaign.emptySlot", { slot: slotNumber + 1 }));
@@ -696,6 +708,7 @@ function renderCampaign({ inside = location.hash === "#world" || location.hash =
     }, { stageId });
   }, {
     portCleared: progress.portCleared,
+    forestCleared: progress.forestCleared,
     onPortInteract: () => {
       history.pushState({}, "", "/campaign#harbor");
       renderCampaignPort();
@@ -714,15 +727,67 @@ function renderCampaignPort() {
   clearRoomTransition();
   stopMatchIntro();
   player = null;
-  const hasBackpack = getCampaignProgress().inventory.includes("captains-backpack");
-  root.innerHTML = campaignPortMarkup({ hasBackpack });
+  const progress = getCampaignProgress();
+  const hasBackpack = progress.inventory.includes("captains-backpack");
+  root.innerHTML = campaignPortMarkup({ hasBackpack, partsFound: shipPartsFound(progress), hasCaptain: progress.forestCleared });
+  const portCaptain = root.querySelector("#port-captain-canvas")?.getContext("2d");
+  if (portCaptain) drawCaptain(portCaptain, 24, 40, 0);
   root.querySelector("#campaign-port-back").addEventListener("click", () => {
     history.pushState({}, "", "/campaign#world");
     renderCampaign({ inside: true });
   });
-  root.querySelector("#campaign-inspect-ship").addEventListener("click", (event) => {
-    root.querySelector("#campaign-inspect-result").hidden = false;
-    event.currentTarget.disabled = true;
+  mountShipScanner(root);
+}
+
+/**
+ * Examinar o navio: o holograma da mochila varre o casco, marca os sinais
+ * das peças um a um e escreve o resultado numa caixa de diálogo arcade.
+ */
+function mountShipScanner(root) {
+  const button = root.querySelector("#campaign-inspect-ship");
+  const scene = root.querySelector("#port-ship-scene");
+  const status = root.querySelector("#ship-scan-status");
+  const result = root.querySelector("#campaign-inspect-result");
+  const typed = root.querySelector("#campaign-inspect-typed");
+  if (!button || !scene || !status || !result || !typed) return;
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const message = t("campaign.examineShipResult");
+  let timer = 0;
+  let typing = 0;
+  button.addEventListener("click", () => {
+    clearTimeout(timer);
+    clearInterval(typing);
+    scene.classList.remove("is-scanned");
+    result.hidden = true;
+    result.classList.remove("is-done");
+    typed.textContent = "";
+    void scene.offsetWidth;
+    scene.classList.add("is-scanning");
+    status.textContent = t("campaign.scanning");
+    button.disabled = true;
+    timer = window.setTimeout(() => {
+      if (!scene.isConnected) return;
+      scene.classList.remove("is-scanning");
+      scene.classList.add("is-scanned");
+      status.textContent = t("campaign.scanComplete");
+      result.hidden = false;
+      const finish = () => {
+        clearInterval(typing);
+        typed.textContent = message;
+        result.classList.add("is-done");
+        button.disabled = false;
+        button.querySelector("span").textContent = t("campaign.scanAgain");
+      };
+      if (reducedMotion) { finish(); return; }
+      let index = 0;
+      typing = window.setInterval(() => {
+        if (!typed.isConnected) { clearInterval(typing); return; }
+        index += 1;
+        typed.textContent = message.slice(0, index);
+        if (index >= message.length) finish();
+      }, 24);
+      result.onclick = finish;
+    }, reducedMotion ? 0 : 1900);
   });
 }
 

@@ -27,8 +27,20 @@ test('atlas selects four real walk frames, mirrored left view and celebration wi
    assert.ok(Math.abs(draw[7]+draw[9])<1e-9,'sprite baseline is zero');
    assert.ok(calls.some(c=>c[0]==='restore'));
   }
-  assert.equal(frames.size,4);
+  assert.equal(frames.size,direction==='left'||direction==='right'?3:4);
  }
+ // Side walk alternates a stride with the passing pose so legs never freeze open.
+ const side=Array.from({length:12},(_,frame)=>spriteFrame({direction:'right',frame,moving:true}).column);
+ assert.deepEqual(side,[1,1,1,0,0,0,3,3,3,0,0,0]);
  assert.equal(spriteFrame({mood:'winner'}).row,3);
  assert.equal(spriteFrame({moving:false,frame:7}).column,0);
+});
+test('generated walk sheet cycles 8 frames per view and uses a dedicated idle cell',async()=>{
+ const { walkCell, WALK_FRAMES } = await import('../client/cyborg-walk.js');
+ assert.equal(WALK_FRAMES,8);
+ const side=Array.from({length:10},(_,frame)=>walkCell({direction:'right',frame,moving:true}).column);
+ assert.deepEqual(side,[0,1,2,3,4,5,6,7,0,1]);
+ assert.equal(walkCell({direction:'left',moving:true}).mirror,true);
+ assert.equal(walkCell({direction:'up',moving:true}).row,2);
+ assert.equal(walkCell({direction:'down',moving:false,frame:5}).column,WALK_FRAMES);
 });

@@ -1,4 +1,6 @@
 import { characterFor, drawCyborg } from "./identity.js";
+import { STEP_LENGTH } from "./cyborg-walk.js";
+import { drawCaptain } from "./forest-creatures.js";
 import { t } from "./i18n/index.js";
 import { startIslandAmbience, stopIslandAmbience } from "./audio.js";
 
@@ -17,6 +19,9 @@ const ELEVATED_ROCKS = [
   [[369, 625], [396, 611], [423, 631], [439, 657], [418, 681], [390, 671], [371, 652]],
 ];
 const PORT_NO_WALK = [[582, 82], [818, 82], [852, 132], [841, 182], [817, 222], [789, 260], [748, 286], [707, 281], [670, 260], [638, 235], [604, 211], [579, 164]];
+// Walking pace on the island, close to the arena's base speed (112 px/s) so
+// footsteps keep the same rhythm in both places.
+const WALK_SPEED = 120;
 
 let activeCleanup = null;
 
@@ -37,7 +42,7 @@ export function unmountCampaignWorld() {
   stopIslandAmbience();
 }
 
-export function mountCampaignWorld(root, onStart = () => {}, { portCleared = false, onPortInteract = () => {} } = {}) {
+export function mountCampaignWorld(root, onStart = () => {}, { portCleared = false, forestCleared = false, onPortInteract = () => {} } = {}) {
   unmountCampaignWorld();
   const map = root.querySelector(".atlas-map");
   const walker = root.querySelector("#campaign-walker");
@@ -49,7 +54,11 @@ export function mountCampaignWorld(root, onStart = () => {}, { portCleared = fal
   const arrivalNotice = root.querySelector("#world-arrival");
   const walkHelp = root.querySelector("#world-walk-help");
   const startButton = root.querySelector("#enter-port-stage");
+  const playPrompt = root.querySelector("#stage-play-prompt");
+  const atlas = root.querySelector(".stage-atlas");
   const context = canvas?.getContext("2d", { alpha: true });
+  const captainCanvas = root.querySelector("#campaign-port-captain-canvas");
+  const captainContext = captainCanvas?.getContext("2d", { alpha: true });
   if (!map || !walker || !canvas || !context || !port || !forest) return;
 
   startIslandAmbience();
@@ -153,8 +162,11 @@ export function mountCampaignWorld(root, onStart = () => {}, { portCleared = fal
   let selectedStage = null;
   const updatePhaseSelection = () => {
     const candidates = [
-      { id: "port", node: port, state: portState, point: PORT_APPROACH, radius: PORT_RADIUS, label: "campaign.stageSelected", button: "campaign.enterStage" },
-      ...(portCleared ? [{ id: "forest", node: forest, state: forestState, point: FOREST_APPROACH, radius: FOREST_RADIUS, label: "campaign.forestSelected", button: "campaign.enterForest" }] : []),
+      { id: "port", node: port, state: portState, point: PORT_APPROACH, radius: PORT_RADIUS,
+        label: portCleared ? "campaign.shipAtPort" : "campaign.stageSelected",
+        button: portCleared ? "campaign.interactShip" : "campaign.enterStage" },
+      // Com o capitão resgatado, o bosque fica concluído e não pode mais ser jogado.
+      ...(portCleared && !forestCleared ? [{ id: "forest", node: forest, state: forestState, point: FOREST_APPROACH, radius: FOREST_RADIUS, label: "campaign.forestSelected", button: "campaign.enterForest" }] : []),
     ];
     const selected = candidates.find(({ id, point, radius }) => {
       const dx = walkerPosition.x - point.x;
@@ -177,6 +189,22 @@ export function mountCampaignWorld(root, onStart = () => {}, { portCleared = fal
     if (arrivalButton && selected) arrivalButton.textContent = t(selected.button);
     if (arrivalNotice) arrivalNotice.hidden = !selected;
     if (walkHelp) walkHelp.hidden = Boolean(selected);
+    if (playPrompt) playPrompt.hidden = !selected;
+  };
+
+  // Mantém o botão de jogar logo abaixo do marcador da fase selecionada,
+  // acompanhando a câmera do mapa.
+  const PROMPT_OFFSET_Y = 60; // abaixo do emblema e da placa com o nome
+  const positionPlayPrompt = () => {
+    if (!playPrompt || !atlas || !selectedStage) return;
+    const node = selectedStage === "port" ? port : forest;
+    const ctm = node.getScreenCTM();
+    if (!ctm) return;
+    const atlasRect = atlas.getBoundingClientRect();
+    const screenX = ctm.e - atlasRect.left;
+    const screenY = ctm.f + PROMPT_OFFSET_Y * ctm.d - atlasRect.top;
+    playPrompt.style.left = `${screenX.toFixed(1)}px`;
+    playPrompt.style.top = `${screenY.toFixed(1)}px`;
   };
 
   const startSelectedStage = () => {
@@ -190,15 +218,25 @@ export function mountCampaignWorld(root, onStart = () => {}, { portCleared = fal
     const delta = lastTime ? Math.min((time - lastTime) / 1000, 0.05) : 0;
     lastTime = time;
     const movement = getMovement();
+    let walked = 0;
     if (movement.moving) {
-      const speed = 170 * delta;
+      const speed = WALK_SPEED * delta;
+      const startX = walkerPosition.x, startY = walkerPosition.y;
       const nextX = walkerPosition.x + movement.dx * speed;
       const nextY = walkerPosition.y + movement.dy * speed;
       if (isWalkable(nextX, walkerPosition.y)) walkerPosition.x = nextX;
       if (isWalkable(walkerPosition.x, nextY)) walkerPosition.y = nextY;
-      frame += delta * 12;
+      walked = Math.hypot(walkerPosition.x - startX, walkerPosition.y - startY);
+      // Drive the gait by distance, not time: one step (4 walk frames) every
+      // STEP_LENGTH map pixels, so feet keep pace with the ground.
+      frame += (walked / STEP_LENGTH) * 4;
     }
-    drawWalker(movement.moving, time);
+    drawWalker(movement.moving && walked > 0, time);
+    if (captainContext) {
+      // Capitão parado no porto; acena quando o personagem chega perto dele.
+      captainContext.clearRect(0, 0, captainCanvas.width, captainCanvas.height);
+      drawCaptain(captainContext, 24, 40, time / 1000, { waving: selectedStage === "port" });
+    }
     const mapRect = map.getBoundingClientRect();
     const viewHeight = 520;
     const viewWidth = viewHeight * (mapRect.width / Math.max(mapRect.height, 1));
@@ -218,6 +256,7 @@ export function mountCampaignWorld(root, onStart = () => {}, { portCleared = fal
       seaFrame.style.backgroundPosition = `${-camera.x * scale}px ${-camera.y * scale}px`;
     }
     updatePhaseSelection();
+    positionPlayPrompt();
     animationId = requestAnimationFrame(tick);
   };
 

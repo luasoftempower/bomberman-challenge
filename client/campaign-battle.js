@@ -1,16 +1,19 @@
 import { createMatch, snapshot, step } from "../shared/sim.js";
 import { decideBotInput } from "../shared/bots.js";
-import { BOARD_HEIGHT, BOARD_WIDTH, CRATE, EMPTY, TICK_SECONDS, VOID } from "../shared/constants.js";
+import { BOARD_HEIGHT, BOARD_WIDTH, TICK_SECONDS, TILE_SIZE, VOID } from "../shared/constants.js";
 import { createInputController } from "./input.js";
 import { renderGame } from "./render.js";
 import { brand } from "./components/brand.js";
 import { settingsMenu } from "./settings-menu.js";
 import { text, t, attr } from "./i18n/index.js";
-import { backpackDiscoveryMarkup } from "./campaign-cutscene.js";
-import { completeFirstPortChallenge } from "./campaign-progress.js";
+import { backpackRevealMarkup, playCaptainRescueCutscene, shipPartDiscoveryMarkup } from "./campaign-cutscene.js";
+import { BACKPACK_REVEAL_SECONDS, drawBackpackReveal } from "./harbor-art.js";
+import { completeFirstPortChallenge, completeForestChallenge, shipPartsFound } from "./campaign-progress.js";
+import { createForestStage, FOREST_INSECTS } from "./forest-stage.js";
+import { insectIconCanvas } from "./forest-creatures.js";
 import { playBombExplosionSound, playDeathSound, playWinSound, setMenuMusicActive, startBattleTheme, stopMatchAudio } from "./audio.js";
 
-const opponents = [
+const portOpponents = [
   ["campaign.botOne", "bot-watch"],
   ["campaign.botTwo", "bot-cargo"],
   ["campaign.botThree", "bot-crane"],
@@ -18,23 +21,10 @@ const opponents = [
 const BOT_THINK_MIN_TICKS = 12;
 const BOT_THINK_MAX_TICKS = 19;
 
-function createForestStageGrid() {
-  const grid = Array(BOARD_WIDTH * BOARD_HEIGHT).fill(EMPTY);
-  const put = (x, y, tile) => { grid[y * BOARD_WIDTH + x] = tile; };
-  for (let x = 0; x < BOARD_WIDTH; x += 1) { put(x, 0, WALL); put(x, BOARD_HEIGHT - 1, WALL); }
-  for (let y = 0; y < BOARD_HEIGHT; y += 1) { put(0, y, WALL); put(BOARD_WIDTH - 1, y, WALL); }
-
-  // Stumps sit in tidy rows through the lower half of the clearing.
-  for (const x of [2, 4, 6, 8, 10]) put(x, 7, CRATE);
-  for (const x of [3, 5, 7, 9]) put(x, 9, CRATE);
-
-  // Solid footprint for the small forest skiff at the north side of the map.
-  for (let y = 1; y <= 3; y += 1) for (let x = 5; x <= 7; x += 1) put(x, y, WALL);
-  return grid.join("");
-}
-
 export function startCampaignBattle(root, onReturn, { stageId = "port" } = {}) {
   const isForest = stageId === "forest";
+  // Na fase 2 os insetos não são jogadores da simulação: são inimigos arcade próprios.
+  const opponents = isForest ? [] : portOpponents;
   const players = [
     { id: "campaign-player", slot: 0, name: localStorage.getItem("blast-name") || t("common.defaultName"), kind: "human" },
     ...opponents.map(([nameKey], index) => ({ id: `port-robot-${index + 1}`, slot: index + 1, name: t(nameKey), kind: "bot" })),
@@ -46,7 +36,10 @@ export function startCampaignBattle(root, onReturn, { stageId = "port" } = {}) {
   state.mapTheme = isForest ? "forest" : "harbor";
   state.mapId = "original";
   state.mapName = t(isForest ? "campaign.forestBattleTitle" : "campaign.battleTitle");
-  if (isForest) state.grid = createForestStageGrid();
+  const forest = isForest ? createForestStage(state, {
+    onExplosion: playBombExplosionSound,
+    onDeath: playDeathSound,
+  }) : null;
   // Poça central 3x3: fica visualmente aberta para o mar e não é caminhável.
   if (!isForest) {
     const centerWater = state.grid.split("");
@@ -61,7 +54,10 @@ export function startCampaignBattle(root, onReturn, { stageId = "port" } = {}) {
     <header class="game-header campaign-game-header">${brand()}${settingsMenu()}<div class="campaign-game-name"><span>${isForest ? "FASE 02" : "FASE 01"}</span><b>${text(isForest ? "campaign.forestBattleTitle" : "campaign.battleTitle")}</b></div><button class="campaign-phase-back" id="campaign-battle-back" type="button">← ${text("campaign.backToIsland")}</button></header>
     <section class="game-layout">
       <div class="arena-wrap campaign-port-arena"><canvas width="520" height="440" ${attr("aria-label", "match.arena")}></canvas><div class="corner-mark top-left"></div><div class="corner-mark bottom-right"></div></div>
-      <aside class="match-sidebar campaign-battle-sidebar"><div class="panel-title"><span>${text("campaign.battleBots")}</span><b id="campaign-bot-count">3</b></div><div class="campaign-opponent-list">${opponents.map(([nameKey, className], i) => `<div class="campaign-opponent ${className}" id="campaign-opponent-${i + 1}"><i aria-hidden="true"></i><b>${text(nameKey)}</b><span>${text("hud.alive")}</span></div>`).join("")}</div><div class="campaign-battle-note"><b>${isForest ? "🌲" : "⚓"}</b><span>${text(isForest ? "campaign.forestBattleHelp" : "campaign.battleHelp")}</span></div></aside>
+      <aside class="match-sidebar campaign-battle-sidebar"><div class="panel-title"><span>${text(isForest ? "campaign.forestBattleBots" : "campaign.battleBots")}</span><b id="campaign-bot-count">${isForest ? FOREST_INSECTS.length : 3}</b></div><div class="campaign-opponent-list">${isForest
+        ? FOREST_INSECTS.map((bug, i) => `<div class="campaign-opponent campaign-insect" id="campaign-opponent-${i + 1}"><img alt="" src="${insectIconCanvas(bug.type, bug.variant).toDataURL()}"><b>${text(bug.nameKey)}</b><span>${text("hud.alive")}</span></div>`).join("")
+          + `<div class="campaign-opponent campaign-cage-row is-locked" id="campaign-cage-row"><i aria-hidden="true"></i><b>${text("campaign.cageLabel")}</b><span id="campaign-cage-state">${text("campaign.cageShielded")}</span></div>`
+        : opponents.map(([nameKey, className], i) => `<div class="campaign-opponent ${className}" id="campaign-opponent-${i + 1}"><i aria-hidden="true"></i><b>${text(nameKey)}</b><span>${text("hud.alive")}</span></div>`).join("")}</div><div class="campaign-battle-note"><b>${isForest ? "🌲" : "⚓"}</b><span>${text(isForest ? "campaign.forestBattleHelp" : "campaign.battleHelp")}</span></div></aside>
     </section>
     <div class="touch-controls campaign-battle-touch" ${attr("aria-label", "controls.touch")}><div class="dpad"><button data-action="up" ${attr("aria-label", "controls.up")}>↑</button><button data-action="left" ${attr("aria-label", "controls.left")}>←</button><button data-action="down" ${attr("aria-label", "controls.down")}>↓</button><button data-action="right" ${attr("aria-label", "controls.right")}>→</button></div><button class="bomb-button" data-action="drop" ${attr("aria-label", "controls.drop")}>${text("controls.bomb")}</button></div>
     <section id="campaign-phase-result" class="campaign-phase-result" role="status" aria-live="assertive" hidden><div><i>✦</i><h2 id="campaign-phase-result-title"></h2><p id="campaign-phase-result-copy"></p><button id="campaign-phase-result-back" type="button">${text("campaign.backToIsland")}</button></div></section>
@@ -88,7 +84,15 @@ export function startCampaignBattle(root, onReturn, { stageId = "port" } = {}) {
 
   setMenuMusicActive(false);
   startBattleTheme("classic");
-  renderGame(canvas, snapshot(state));
+  const drawFrame = (now) => {
+    if (!forest) {
+      renderGame(canvas, snapshot(state));
+      return;
+    }
+    renderGame(canvas, { ...snapshot(state), forestStage: forest.view() });
+    forest.drawOverlay(canvas.getContext("2d"), canvas.width, canvas.height, now / 1000);
+  };
+  drawFrame(performance.now());
   stopInput = createInputController((packet) => {
     localInput = { dx: packet.dx, dy: packet.dy, drop: packet.drop, detonate: packet.detonate, special: packet.special };
   });
@@ -105,7 +109,7 @@ export function startCampaignBattle(root, onReturn, { stageId = "port" } = {}) {
     stopInput = null;
     result.hidden = false;
     if (outcome === "defeat") {
-      playDeathSound();
+      if (!forest) playDeathSound();
       resultTitle.textContent = t("campaign.phaseDefeat");
       resultCopy.textContent = t("campaign.phaseReturning");
       root.querySelector("#campaign-phase-result-back").hidden = true;
@@ -113,29 +117,106 @@ export function startCampaignBattle(root, onReturn, { stageId = "port" } = {}) {
     } else {
       if (outcome === "win") {
         playWinSound();
-        if (completeFirstPortChallenge()) {
+        const firstClear = isForest ? completeForestChallenge() : completeFirstPortChallenge();
+        if (firstClear && !isForest) {
           result.hidden = true;
-          root.insertAdjacentHTML("beforeend", backpackDiscoveryMarkup());
-          const continueButton = root.querySelector("#campaign-discovery-continue");
-          const revealDelay = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 150 : 6500;
-          returnTimer = window.setTimeout(() => {
-            if (disposed || !continueButton) return;
-            continueButton.disabled = false;
-            continueButton.focus();
-          }, revealDelay);
-          continueButton?.addEventListener("click", returnToIsland, { once: true });
+          startBackpackReveal();
+          return;
+        }
+        if (firstClear) {
+          result.hidden = true;
+          // Primeiro o capitão agradece e propõe o trato; depois entrega a peça do navio.
+          // A cena enquadra o capitão livre e o personagem na própria arena.
+          const hero = state.players[0];
+          const cageX = (forest.cage.x + 0.5) * TILE_SIZE, cageY = (forest.cage.y + 0.5) * TILE_SIZE;
+          stopCutscene = playCaptainRescueCutscene(root, () => {
+            stopCutscene = null;
+            if (!disposed) showPartDiscovery();
+          }, { arena: canvas, focus: { x: (cageX + hero.x) / 2, y: (cageY + hero.y) / 2 } });
           return;
         }
       }
-      resultTitle.textContent = t(outcome === "win" ? "campaign.phaseClear" : "campaign.phaseDraw");
+      resultTitle.textContent = t(outcome === "win"
+        ? (isForest ? "campaign.forestClear" : "campaign.phaseClear")
+        : (isForest ? "campaign.forestDraw" : "campaign.phaseDraw"));
       resultCopy.textContent = "";
       root.querySelector("#campaign-phase-result-back").hidden = false;
     }
   };
 
+  let stopCutscene = null;
+  const showPartDiscovery = () => {
+    root.insertAdjacentHTML("beforeend", shipPartDiscoveryMarkup({ found: shipPartsFound() }));
+    const continueButton = root.querySelector("#campaign-discovery-continue");
+    const revealDelay = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 150 : 4200;
+    returnTimer = window.setTimeout(() => {
+      if (disposed || !continueButton) return;
+      continueButton.disabled = false;
+      continueButton.focus();
+    }, revealDelay);
+    continueButton?.addEventListener("click", returnToIsland, { once: true });
+  };
+
+  // Fase 1: a mochila do capitão sai da poça na própria arena, sem trocar de tela.
+  let reveal = null;
+  const startBackpackReveal = () => {
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    reveal = { startedAt: performance.now() - (reducedMotion ? 6000 : 0), typing: 0, done: false };
+    canvas.closest(".arena-wrap").insertAdjacentHTML("beforeend", backpackRevealMarkup());
+    const overlay = root.querySelector("#arcade-item-get");
+    const typed = overlay.querySelector("#arcade-dialog-typed");
+    const continueButton = overlay.querySelector("#campaign-discovery-continue");
+    const message = t("campaign.captainMessage");
+    const finishTyping = () => {
+      if (reveal.done) return;
+      clearInterval(reveal.typing);
+      typed.textContent = message;
+      reveal.done = true;
+      overlay.classList.add("is-ready");
+      continueButton.disabled = false;
+      continueButton.focus();
+    };
+    reveal.finishTyping = finishTyping;
+    const dialogDelay = reducedMotion ? 0 : (BACKPACK_REVEAL_SECONDS + 1.2) * 1000;
+    returnTimer = window.setTimeout(() => {
+      if (disposed) return;
+      overlay.classList.add("show-dialog");
+      if (reducedMotion) { finishTyping(); return; }
+      let index = 0;
+      reveal.typing = window.setInterval(() => {
+        index += 1;
+        typed.textContent = message.slice(0, index);
+        if (index >= message.length) finishTyping();
+      }, 26);
+    }, dialogDelay);
+    overlay.querySelector(".arcade-dialog").addEventListener("click", (event) => {
+      if (event.target !== continueButton && overlay.classList.contains("show-dialog")) finishTyping();
+    });
+    continueButton.addEventListener("click", returnToIsland, { once: true });
+  };
+
   const updateBots = () => {
+    if (forest) {
+      const aliveBugs = forest.enemies.filter((bug) => bug.alive).length;
+      botCount.textContent = t("campaign.bugsAlive", { count: aliveBugs });
+      forest.enemies.forEach((bug, index) => {
+        const row = root.querySelector(`#campaign-opponent-${index + 1}`);
+        if (!row) return;
+        row.classList.toggle("dead", !bug.alive);
+        row.querySelector("span").textContent = bug.alive ? t("hud.alive") : t("campaign.botOut");
+      });
+      const cageRow = root.querySelector("#campaign-cage-row");
+      const cageState = root.querySelector("#campaign-cage-state");
+      const { cage } = forest;
+      cageRow.classList.toggle("is-locked", cage.locked);
+      cageRow.classList.toggle("is-open", !cage.locked && !cage.broken);
+      cageRow.classList.toggle("is-free", cage.broken);
+      cageState.textContent = cage.broken ? t("campaign.cageFree")
+        : cage.locked ? t("campaign.cageShielded") : t("campaign.cageOpen", { hp: cage.hp, max: cage.maxHp });
+      return;
+    }
     const aliveBots = state.players.filter((candidate) => candidate.kind === "bot" && candidate.alive).length;
-    botCount.textContent = t("campaign.botsAlive", { count: aliveBots });
+    botCount.textContent = t(isForest ? "campaign.bugsAlive" : "campaign.botsAlive", { count: aliveBots });
     state.players.filter((candidate) => candidate.kind === "bot").forEach((candidate) => {
       const row = root.querySelector(`#campaign-opponent-${candidate.slot}`);
       if (!row) return;
@@ -151,7 +232,16 @@ export function startCampaignBattle(root, onReturn, { stageId = "port" } = {}) {
     if (!finished) {
       accumulator += elapsed;
       let steps = 0;
-      while (accumulator >= TICK_SECONDS && state.status === "playing" && steps < 5) {
+      while (forest && accumulator >= TICK_SECONDS && steps < 5) {
+        const outcome = forest.tick({ ...localInput });
+        accumulator -= TICK_SECONDS;
+        steps += 1;
+        if (outcome) {
+          endBattle(outcome);
+          break;
+        }
+      }
+      while (!forest && accumulator >= TICK_SECONDS && state.status === "playing" && steps < 5) {
         const inputs = Object.create(null);
         for (const candidate of state.players) {
           if (candidate.kind !== "bot") {
@@ -194,11 +284,21 @@ export function startCampaignBattle(root, onReturn, { stageId = "port" } = {}) {
       }
       updateBots();
     }
-    renderGame(canvas, snapshot(state));
+    drawFrame(now);
+    if (reveal) {
+      const context = canvas.getContext("2d");
+      drawBackpackReveal(context, state.grid, BOARD_WIDTH, BOARD_HEIGHT, (now - reveal.startedAt) / 1000);
+    }
     animation = requestAnimationFrame(frame);
   };
 
   const keydown = (event) => {
+    if (reveal && (event.code === "Enter" || event.code === "Space") && !reveal.done
+      && root.querySelector("#arcade-item-get.show-dialog")) {
+      event.preventDefault();
+      reveal.finishTyping();
+      return;
+    }
     if (event.code !== "Escape") return;
     event.preventDefault();
     returnToIsland();
@@ -213,6 +313,9 @@ export function startCampaignBattle(root, onReturn, { stageId = "port" } = {}) {
     disposed = true;
     cancelAnimationFrame(animation);
     clearTimeout(returnTimer);
+    if (reveal) clearInterval(reveal.typing);
+    stopCutscene?.();
+    stopCutscene = null;
     stopInput?.();
     stopInput = null;
     window.removeEventListener("keydown", keydown);
