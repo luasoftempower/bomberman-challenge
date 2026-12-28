@@ -418,7 +418,7 @@ export function createForestStage(state, { random = Math.random, onExplosion = (
   };
 }
 
-function drawHeart(context, x, y, filled) {
+export function drawHeart(context, x, y, filled) {
   const rows = [".kk.kk.", "kRRkRRk", "kRWRRRk", "kRRRRRk", ".kRRRk.", "..kRk..", "...k..."];
   const palette = filled ? { k: "#05070d", R: "#ff4d6d", W: "#ffd0da" } : { k: "#05070d", R: "#2b2f3a", W: "#3a3f4c" };
   rows.forEach((row, ry) => [...row].forEach((cell, rx) => {

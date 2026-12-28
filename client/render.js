@@ -2,6 +2,14 @@ import { drawArenaProp, isArenaArtReady } from "./arena-art.js";
 import { drawEnergyTile } from './map-art.js';
 import { drawForestAmbience, drawForestCanopies, drawForestGroundDetails, drawForestHedge, drawForestPillar, drawForestStump } from "./forest-art.js";
 import { drawCaptainCage, drawForestInsect } from "./forest-creatures.js";
+import { drawGolem, drawPebble, drawQuarryAmbience, drawQuarryBoundary, drawQuarryFloor, drawQuarryPillar, drawQuarryRock, drawReward } from "./quarry-art.js";
+import { drawKrakenBack, drawKrakenFront, drawKrakenStatic, drawKrakenWater } from "./kraken-art.js";
+import { drawArcadeEntities, drawArcadeStatic } from "./arcade-art.js";
+import { drawPierAmbience, drawPierEntities, drawPierStatic, drawPierWater } from "./pier-art.js";
+import { drawCatAmbience, drawCatEntities, drawCatFloor, drawCatStatic } from "./cat-art.js";
+import { drawCargoAmbience, drawCargoEntities, drawCargoFloor, drawCargoStatic } from "./cargo-art.js";
+import { drawPlantAmbience, drawPlantEntities, drawPlantFloor, drawPlantStatic } from "./plant-art.js";
+import { drawPondAmbience, drawPondEntities, drawPondFloor, drawPondStatic } from "./pond-art.js";
 import { drawHarborAmbience, drawHarborRobot, drawHarborRobotWreck, drawHarborStatic, drawHarborWaterDetails } from "./harbor-art.js";
 import { CHARACTERS, drawCyborg, drawCharge } from "./identity.js";
 import { STEP_LENGTH } from "./cyborg-walk.js";
@@ -132,6 +140,7 @@ function staticArenaLayer(canvas, grid, arenaType, columns, rows, width, height,
   const themed = state.mapId && state.mapId !== 'original';
   const harbor = state.mapTheme === 'harbor';
   const forest = state.mapTheme === 'forest';
+  const quarry = state.mapTheme === 'quarry';
   const forestArtworkReady = forest && forestGrassSprite.complete && forestGrassSprite.naturalWidth;
   // A jaula da fase 2 ocupa uma célula de toco, mas é desenhada à parte (camada animada).
   const cageTile = state.forestStage?.cage;
@@ -147,6 +156,48 @@ function staticArenaLayer(canvas, grid, arenaType, columns, rows, width, height,
   const context = layer.getContext("2d", { alpha: false });
   context.imageSmoothingEnabled = false;
   px(context, "#07111c", 0, 0, width, height);
+  if (state.mapTheme === 'arcade') {
+    // Dentro da máquina do fliperama: labirinto de neon do VOLT BLASTER.
+    drawArcadeStatic(context, grid, columns, rows);
+    staticArenaLayers.set(canvas, { key, width, height, canvas: layer });
+    return layer;
+  }
+  if (state.mapTheme === 'cat') {
+    // No alto da rede elétrica: os cabos e disjuntores são animados, o resto é fixo.
+    drawCatStatic(context, grid, columns, rows, state.catStage?.lines.map((line) => line.fuse));
+    staticArenaLayers.set(canvas, { key, width, height, canvas: layer });
+    return layer;
+  }
+  if (state.mapTheme === 'pond') {
+    // Lago do parque: gramado, caminhos e tanques fixos; peixes, água e avisos são animados.
+    drawPondStatic(context, grid, columns, rows);
+    staticArenaLayers.set(canvas, { key, width, height, canvas: layer });
+    return layer;
+  }
+  if (state.mapTheme === 'plant') {
+    // Sala de máquinas da usina: geradores, reator, robôs e a iluminação são animados.
+    drawPlantStatic(context, grid, columns, rows);
+    staticArenaLayers.set(canvas, { key, width, height, canvas: layer });
+    return layer;
+  }
+  if (state.mapTheme === 'cargo') {
+    // Armazém do porto à noite: contêineres, esteiras, holofotes e o guindaste são animados.
+    drawCargoStatic(context, grid, columns, rows);
+    staticArenaLayers.set(canvas, { key, width, height, canvas: layer });
+    return layer;
+  }
+  if (state.mapTheme === 'pier') {
+    // Debaixo do cais: tábuas e caixotes fixos; a água dos poços é animada a cada quadro.
+    drawPierStatic(context, grid, columns, rows);
+    staticArenaLayers.set(canvas, { key, width, height, canvas: layer });
+    return layer;
+  }
+  if (state.mapTheme === 'kraken') {
+    // Luta contra o Kraken: só a praia é fixa; o mar é animado a cada quadro.
+    drawKrakenStatic(context, grid, columns, rows);
+    staticArenaLayers.set(canvas, { key, width, height, canvas: layer });
+    return layer;
+  }
   if (forest && forestGrassSprite.complete && forestGrassSprite.naturalWidth) {
     // Use the grass sprite as one large continuous surface instead of
     // shrinking the same square into every 40px cell.
@@ -168,6 +219,10 @@ function staticArenaLayer(canvas, grid, arenaType, columns, rows, width, height,
         continue;
       }
       if (harbor) continue;
+      if (quarry) {
+        drawQuarryFloor(context, left, top, x, y);
+        continue;
+      }
       if (forest) {
         if (!forestGrassSprite.complete || !forestGrassSprite.naturalWidth) drawForestFloor(context, left, top, x, y);
       }
@@ -179,6 +234,20 @@ function staticArenaLayer(canvas, grid, arenaType, columns, rows, width, height,
   }
 
   if (harbor) drawHarborStatic(context, grid, columns, rows);
+
+  if (quarry) {
+    // Bordas primeiro; pilares e rochas de cima para baixo, para o topo de uma
+    // pedra não ser coberto pela de trás.
+    for (let y = 0; y < rows; y += 1) {
+      for (let x = 0; x < columns; x += 1) {
+        const tile = grid[y * columns + x];
+        const left = x * TILE_SIZE, top = y * TILE_SIZE;
+        if (tile === WALL && isArenaBoundary(arenaType, x, y)) drawQuarryBoundary(context, left, top, x, y);
+        else if (tile === WALL) drawQuarryPillar(context, left, top, x, y);
+        else if (tile === CRATE) drawQuarryRock(context, left, top, x, y);
+      }
+    }
+  }
 
   if (forest) {
     drawForestGroundDetails(context, grid, columns, rows);
@@ -340,7 +409,7 @@ function drawBomb(context, bomb, animationTime) {
     bombY = bomb.throwFromY + (bomb.y - bomb.throwFromY) * progress;
     arc = Math.sin(progress * Math.PI) * TILE_SIZE * 3;
   } else if (bomb.slideVisualTtl > 0 && Number.isFinite(bomb.slideFromX)) {
-    const progress = 1 - bomb.slideVisualTtl / 0.12;
+    const progress = 1 - bomb.slideVisualTtl / (bomb.slideDuration || 0.12);
     bombX = bomb.slideFromX + (bomb.x - bomb.slideFromX) * progress;
     bombY = bomb.slideFromY + (bomb.y - bomb.slideFromY) * progress;
   }
@@ -571,6 +640,25 @@ export function renderGame(canvas, state) {
     drawHarborWater(context, grid, columns, rows, animationTime);
     drawHarborWaterDetails(context, grid, columns, rows, prefersReducedMotion() ? 0 : animationTime);
   }
+  const pierStage = state.pierStage;
+  if (state.mapTheme === 'pier') drawPierWater(context, grid, columns, rows, prefersReducedMotion() ? 0 : animationTime, pierStage);
+  const catStage = state.catStage;
+  if (catStage) drawCatFloor(context, catStage, animationTime);
+  const pondStage = state.pondStage;
+  if (pondStage) drawPondFloor(context, grid, columns, rows, pondStage, animationTime, { reducedMotion: prefersReducedMotion() });
+  const plantStage = state.plantStage;
+  if (plantStage) drawPlantFloor(context, grid, columns, rows, plantStage, animationTime, { reducedMotion: prefersReducedMotion() });
+  const cargoStage = state.cargoStage;
+  if (cargoStage) drawCargoFloor(context, cargoStage, animationTime, { reducedMotion: prefersReducedMotion() });
+  const krakenStage = state.krakenStage;
+  if (krakenStage) {
+    let waterRows = 0;
+    while (waterRows < rows && grid[waterRows * columns + 1] === VOID) waterRows += 1;
+    const time = prefersReducedMotion() ? 0 : animationTime;
+    drawKrakenWater(context, columns, waterRows, time);
+    const hero = state.players?.[0];
+    drawKrakenBack(context, krakenStage, animationTime, hero?.alive ? hero : null, waterRows * TILE_SIZE);
+  }
   for (const powerup of state.powerups || []) drawPowerup(context, powerup, animationTime);
   liveDischargeKeys.clear();
   for (const { x, y } of state.blasts || []) liveDischargeKeys.add(`${x},${y}`);
@@ -578,8 +666,37 @@ export function renderGame(canvas, state) {
   for (const bomb of state.bombs || []) drawBomb(context, bomb, animationTime);
   const forestStage = state.forestStage;
   if (forestStage?.cage) drawCaptainCage(context, forestStage.cage, animationTime);
+  for (const reward of state.quarryStage?.rewards || []) drawReward(context, reward, animationTime);
+  if (state.arcadeStage) drawArcadeEntities(context, state.arcadeStage, animationTime);
   for (const player of state.players || []) drawPlayer(context, player, CHARACTER_PALETTES[player.slot] || CHARACTER_PALETTES[0], animationTime, state.mapTheme);
   for (const enemy of forestStage?.enemies || []) drawForestInsect(context, enemy, animationTime);
+  if (krakenStage) drawKrakenFront(context, krakenStage, animationTime);
+  if (pierStage) {
+    drawPierEntities(context, pierStage, animationTime);
+    drawPierAmbience(context, width, height, animationTime, { reducedMotion: prefersReducedMotion() });
+  }
+  if (catStage) {
+    drawCatEntities(context, catStage, animationTime);
+    drawCatAmbience(context, width, height, animationTime, catStage, { reducedMotion: prefersReducedMotion() });
+  }
+  if (pondStage) {
+    drawPondEntities(context, pondStage, animationTime);
+    drawPondAmbience(context, width, height, animationTime, pondStage, { reducedMotion: prefersReducedMotion() });
+  }
+  if (plantStage) {
+    drawPlantEntities(context, plantStage, animationTime);
+    drawPlantAmbience(context, width, height, animationTime, plantStage, { reducedMotion: prefersReducedMotion() });
+  }
+  if (cargoStage) {
+    drawCargoEntities(context, cargoStage, animationTime);
+    drawCargoAmbience(context, width, height, animationTime, cargoStage, { reducedMotion: prefersReducedMotion() });
+  }
+  const quarryStage = state.quarryStage;
+  if (quarryStage) {
+    for (const golem of quarryStage.golems) drawGolem(context, golem, animationTime);
+    for (const pebble of quarryStage.pebbles) drawPebble(context, pebble, animationTime);
+    drawQuarryAmbience(context, width, height, animationTime, { reducedMotion: prefersReducedMotion() });
+  }
   if (state.mapTheme === 'forest') {
     const occupants = [];
     for (const player of state.players || []) if (player.alive) occupants.push(player);

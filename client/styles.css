@@ -232,20 +232,15 @@ footer i { width:32px; height:1px; background:var(--line); }
 .stage-screen .campaign-heading h1 { margin:8px 0 6px; font-size:clamp(13px,1.7vw,22px); line-height:1.35; letter-spacing:.02em; text-shadow:3px 3px #25533a; }
 .stage-screen .campaign-heading p { max-width:360px; color:#e3efff; font-size:11px; line-height:1.5; }
 .stage-atlas { position:absolute; inset:0; width:100%; height:100%; overflow:hidden; background:radial-gradient(ellipse at 48% 45%,#13395b,#07172b 76%); }
-.atlas-sea-animation { position:absolute; inset:-6%; width:112%; height:112%; overflow:hidden; background:linear-gradient(145deg,#246d9f,#328ec0 52%,#1c6196); }
-.atlas-sea-frame { position:absolute; inset:0; display:block; background-repeat:repeat; background-size:60px 60px; background-position:0 0; image-rendering:pixelated; opacity:0; animation-duration:1.5s; animation-timing-function:steps(1,end); animation-iteration-count:infinite; }
-.sea-frame-one { background-image:url("/raivolt-water-01.png"); animation-name:waterFrameOne; }
-.sea-frame-two { background-image:url("/raivolt-water-02.png"); animation-name:waterFrameTwo; }
-.sea-frame-three { background-image:url("/raivolt-water-03.png"); animation-name:waterFrameThree; }
-.sea-frame-four { background-image:url("/raivolt-water-04.png"); animation-name:waterFrameFour; }
-.sea-frame-five { background-image:url("/raivolt-water-05.png"); animation-name:waterFrameFive; }
-.sea-frame-six { background-image:url("/raivolt-water-06.png"); animation-name:waterFrameSix; }
-.atlas-sea-animation::after { content:""; position:absolute; inset:0; pointer-events:none; background:linear-gradient(180deg,#153e5710,#17476516),radial-gradient(ellipse at center,transparent 36%,#08243a24 100%); }
 .atlas-map { position:absolute; z-index:2; inset:-6%; display:block; width:112%; height:112%; image-rendering:auto; shape-rendering:geometricPrecision; overflow:visible; }
-.campaign-broken-ship { image-rendering:pixelated; filter:drop-shadow(0 7px 0 #10263b) drop-shadow(0 0 12px #42c8ff70); }
-.forest-grove { pointer-events:none; }
-.forest-tree { image-rendering:pixelated; filter:drop-shadow(0 0 7px #36dcff62); }
-.forest-tree-round { filter:drop-shadow(0 0 10px #30eaff9c); }
+.rock-field-fx { pointer-events:none; }
+.rock-bolt { fill:none; stroke:#e8ffff; stroke-width:2; stroke-linejoin:miter; filter:drop-shadow(0 0 3px #4ff3ff) drop-shadow(0 0 6px #4ff3ff); opacity:0; animation:rockBolt 1.2s steps(1) infinite; }
+.rock-bolt-2 { animation-delay:.12s; }
+.rock-bolt-3 { animation-delay:.24s; }
+.rock-spark { opacity:0; animation:rockSpark 1.6s steps(1) infinite; }
+@keyframes rockBolt { 0% { opacity:1; } 10% { opacity:0; } 50% { opacity:1; } 58% { opacity:0; } }
+@keyframes rockSpark { 0% { opacity:1; } 15% { opacity:0; } 100% { opacity:0; } }
+@media (prefers-reduced-motion: reduce) { .rock-bolt,.rock-spark { animation:none; } .rock-bolt-1 { opacity:.8; } }
 .forest-stage .stage-halo { fill:#8effcd; filter:drop-shadow(0 0 12px #91ffc6); }
 .forest-stage .stage-badge { fill:#145045; stroke:#adffd7; stroke-width:4; filter:drop-shadow(0 0 12px #80ffd1); }
 .forest-stage .stage-index { fill:#eefff6; font-size:8px; }
@@ -349,12 +344,6 @@ footer i { width:32px; height:1px; background:var(--line); }
 .stage-screen .campaign-footer > b { color:#d8ff89; }
 @keyframes atlasPulse { 50% { opacity:.18; transform:scale(1.35); } }
 @keyframes portBeaconOrbit { to { transform:rotate(360deg); } }
-@keyframes waterFrameOne { 0% { opacity:1; } 16.66% { opacity:0; } 100% { opacity:1; } }
-@keyframes waterFrameTwo { 0% { opacity:0; } 16.66% { opacity:1; } 33.33% { opacity:0; } 100% { opacity:0; } }
-@keyframes waterFrameThree { 0% { opacity:0; } 33.33% { opacity:1; } 50% { opacity:0; } 100% { opacity:0; } }
-@keyframes waterFrameFour { 0% { opacity:0; } 50% { opacity:1; } 66.66% { opacity:0; } 100% { opacity:0; } }
-@keyframes waterFrameFive { 0% { opacity:0; } 66.66% { opacity:1; } 83.33% { opacity:0; } 100% { opacity:0; } }
-@keyframes waterFrameSix { 0% { opacity:0; } 83.33% { opacity:1; } 100% { opacity:0; } }
 @keyframes atlasPlayerFloat { to { transform:translateY(-7px); } }
 @keyframes seaCurrentFlow { to { stroke-dashoffset:-104px; } }
 @keyframes powerFlow { to { stroke-dashoffset:-44px; } }
@@ -1033,6 +1022,21 @@ kbd { display:inline-block; min-width:24px; text-align:center; padding:4px 5px; 
 .campaign-battle-forest .campaign-battle-note { border-color:#607d48; background:#1c3324; color:#d5e9c0; }
 .campaign-battle-forest .campaign-battle-note > b { color:#d9f49b; }
 .campaign-battle-forest .campaign-battle-touch { border-top-color:#587345; }
+.campaign-battle-quarry { background:radial-gradient(ellipse at 50% 38%,#2b3566 0,#161b3d 48%,#07061a 100%); }
+.campaign-battle-quarry .campaign-game-name > span { color:#4ff3ff; }
+.campaign-battle-quarry .campaign-game-name > b { color:#ffe14d; text-shadow:0 2px #2a1f5c; }
+.campaign-battle-quarry .campaign-phase-back { border-color:#5d6bb0; border-bottom-color:#272c58; background:#1d2042; color:#e8f1ff; }
+.campaign-battle-quarry .campaign-phase-back:hover { background:#333b70; }
+.campaign-battle-quarry .campaign-port-arena { border-color:#141530; outline-color:#4ff3ff; background-color:#11132b; box-shadow:0 0 0 3px #05030f,0 0 0 7px #45508e,0 24px 60px #0009,inset 0 0 0 3px #1d2042; animation:none; }
+.campaign-battle-quarry .campaign-port-arena::before { left:5px; right:5px; top:4px; height:3px; background:linear-gradient(90deg,#272c58,#4ff3ff 22%,#ffe14d 50%,#4ff3ff 78%,#272c58); }
+.campaign-battle-quarry .campaign-port-arena canvas { box-shadow:0 0 0 3px #141530,0 0 0 5px #5d6bb0; }
+.campaign-battle-quarry .corner-mark { border-color:#ffe14d; filter:drop-shadow(0 0 5px #4ff3ff88); }
+.campaign-battle-quarry .campaign-battle-sidebar { border-color:#45508e; background:linear-gradient(160deg,#222c60,#11132b); }
+.campaign-battle-quarry .campaign-battle-sidebar .panel-title { border-bottom-color:#45508e; }
+.campaign-battle-quarry .campaign-battle-sidebar .panel-title > span { color:#8fdcff; }
+.campaign-battle-quarry .campaign-battle-note { border-color:#5d6bb0; background:#1b2350; color:#d6e0ff; }
+.campaign-battle-quarry .campaign-battle-note > b { color:#ffe14d; }
+.campaign-battle-quarry .campaign-battle-touch { border-top-color:#45508e; }
 .campaign-battle-forest .campaign-opponent > i { width:18px; height:15px; margin-top:4px; border:2px solid #253724; border-radius:50%; background:radial-gradient(ellipse at 35% 35%,#b9e779 0 18%,transparent 20%),linear-gradient(135deg,#a7cf52 0 43%,#547c38 45% 72%,#263b2c 74%); box-shadow:inset 2px 1px #d8f39b,0 2px 0 #101b14; }
 .campaign-battle-forest .campaign-opponent > i::before { left:3px; right:3px; top:3px; height:3px; background:#17251d; box-shadow:2px 0 #efffa1,-2px 0 #efffa1; }
 .campaign-battle-forest .campaign-opponent > i::after { left:-4px; right:-4px; bottom:-6px; height:2px; background:#405736; box-shadow:0 -5px #405736; }
@@ -1777,17 +1781,13 @@ kbd,
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .atlas-sea-frame { animation:none; opacity:0; }
-  .sea-frame-one { opacity:1; }
-}
 
 /* First harbor clear: backpack discovery and persistent campaign inventory. */
 /* Botão e inventário no estilo arcade: bordas de pixel com cantos recortados, neon e scanlines. */
 .campaign-inventory-toggle { --pix:#4ff3ff; position:absolute; z-index:8; top:clamp(218px,31vh,258px); left:clamp(18px,3vw,46px); display:grid; justify-items:center; gap:3px; width:66px; padding:8px 4px 6px; border:0; background:#120c2e; box-shadow:-4px 0 0 0 var(--pix),4px 0 0 0 var(--pix),0 -4px 0 0 var(--pix),0 4px 0 0 var(--pix),inset 0 0 0 3px #2a1f5c,inset 0 -6px 0 0 #070417,8px 8px 0 0 #05030fb0; cursor:pointer; image-rendering:pixelated; }
 .campaign-inventory-toggle > svg { width:38px; height:40px; filter:drop-shadow(2px 2px 0 #05030f); }
 .campaign-inventory-toggle > span { color:#ffe14d; font:500 7px Silkscreen; letter-spacing:.08em; text-shadow:1px 1px 0 #ff4fa3; }
-.campaign-inventory-toggle::after { content:""; position:absolute; top:-9px; right:-9px; width:8px; height:8px; background:#ff4fa3; box-shadow:0 0 0 2px #05030f; animation:arcadeBlink 1s steps(1) infinite; }
+.campaign-inventory-toggle.has-new-item::after { content:""; position:absolute; top:-9px; right:-9px; width:8px; height:8px; background:#ff4fa3; box-shadow:0 0 0 2px #05030f; animation:arcadeBlink 1s steps(1) infinite; }
 .campaign-inventory-toggle:hover,.campaign-inventory-toggle:focus-visible { --pix:#ffe14d; outline:0; }
 .campaign-inventory-toggle:hover > svg,.campaign-inventory-toggle:focus-visible > svg { animation:arcadeHop .5s steps(2) infinite; }
 .campaign-inventory-toggle:active { transform:translate(3px,3px); box-shadow:-4px 0 0 0 var(--pix),4px 0 0 0 var(--pix),0 -4px 0 0 var(--pix),0 4px 0 0 var(--pix),inset 0 0 0 3px #2a1f5c,5px 5px 0 0 #05030fb0; }
@@ -1892,7 +1892,6 @@ kbd,
 .port-repair-panel .port-inspect-result { margin:13px 0 0; padding:12px; border-left:3px solid #70e9ed; background:#103b50; color:#e0fbff; }
 .port-inspect-result[hidden] { display:none; }
 .port-hub-screen .campaign-footer { width:min(1220px,100%); align-self:center; margin:0; }
-.campaign-broken-ship { pointer-events:none; }
 
 @keyframes discoveryCopyIn { to { opacity:1; transform:translateY(0); } }
 @keyframes oceanReveal { from { opacity:0; transform:translateY(60px); } to { opacity:1; transform:translateY(0); } }
@@ -1906,7 +1905,6 @@ kbd,
 @keyframes portHubWater { to { background-position:0 98px; } }
 
 @media (max-width:760px) {
-  .campaign-broken-ship { opacity:.9; }
   .campaign-inventory-toggle { top:150px; left:12px; width:56px; }
   .campaign-inventory-toggle > svg { width:30px; height:32px; }
   .port-hub-screen { gap:5px; padding:10px 12px 12px; }
@@ -2021,6 +2019,10 @@ kbd,
 .arcade-item-flash { color:#ffe14d; font:500 clamp(16px,3.6vw,26px) Silkscreen; letter-spacing:.06em; text-shadow:3px 3px 0 #ff4fa3,6px 6px 0 #05030f; animation:arcadeBlink .5s steps(1) 3.3s 6; }
 .arcade-item-banner h2 { display:flex; align-items:center; gap:8px; margin:0; padding:6px 12px; background:#05030fd9; color:#fff; font:500 clamp(8px,1.7vw,12px) Silkscreen; box-shadow:-3px 0 0 0 #4ff3ff,3px 0 0 0 #4ff3ff,0 -3px 0 0 #4ff3ff,0 3px 0 0 #4ff3ff; }
 .arcade-item-icon { width:clamp(16px,3vw,22px); height:auto; }
+.arcade-item-get-quarry { background:#05030f73; }
+.arcade-item-get-quarry .arcade-item-banner { animation-delay:.2s; }
+.arcade-item-get-quarry .arcade-item-flash { animation-delay:.2s; }
+.arcade-item-get-quarry .arcade-item-banner h2 + h2 { box-shadow:-3px 0 0 0 #ffe14d,3px 0 0 0 #ffe14d,0 -3px 0 0 #ffe14d,0 3px 0 0 #ffe14d; }
 .arcade-item-banner small { color:#4ff3ff; font:500 clamp(5px,1.1vw,7px) Silkscreen; text-shadow:2px 2px 0 #05030f; }
 @keyframes arcadeBannerIn { 0% { opacity:0; transform:scale(2.4); } 100% { opacity:1; transform:scale(1); } }
 .arcade-dialog { display:grid; grid-template-columns:auto 1fr; gap:4px 12px; padding:clamp(9px,2vw,14px); background:#05030ff2; box-shadow:-4px 0 0 0 #f3efff,4px 0 0 0 #f3efff,0 -4px 0 0 #f3efff,0 4px 0 0 #f3efff,inset 0 0 0 3px #2a1f5c,8px 8px 0 0 #000a; opacity:0; transform:translateY(30px); pointer-events:none; transition:opacity .25s steps(3),transform .25s steps(3); }
@@ -2136,6 +2138,26 @@ kbd,
 @media (max-width:760px) { .port-ship-frame { width:min(100%,360px); } }
 @media (prefers-reduced-motion:reduce) { .arcade-port .port-ship-frame { animation:none; } }
 
+/* Conserto do navio: botão verde depois do scan, clarão no casco e navio inteiro. */
+.arcade-port .port-repair-button[hidden] { display:none; }
+.arcade-port .port-repair-button { background:#7dff9a; animation:shipRepairButtonIn .35s steps(3) both; box-shadow:-3px 0 0 0 #05030f,3px 0 0 0 #05030f,0 -3px 0 0 #05030f,0 3px 0 0 #05030f,inset 0 -5px 0 #2fa356,inset 0 3px 0 #d8ffe2,6px 6px 0 0 #000a; }
+.arcade-port .port-repair-button:hover,.arcade-port .port-repair-button:focus-visible { background:#a6ffb9; }
+@keyframes shipRepairButtonIn { from { opacity:0; transform:scale(.7); } to { opacity:1; transform:scale(1); } }
+.ship-repair-flash { position:absolute; inset:0; z-index:3; opacity:0; pointer-events:none; background:radial-gradient(circle at 50% 55%,#ffffff 0 18%,#a8fbff 34%,#4ff3ff00 62%); mix-blend-mode:screen; }
+.is-repairing .ship-repair-flash { animation:shipRepairFlash 1.4s steps(14) forwards; }
+.is-repairing .port-ship-frame img { animation:shipRepairShake .14s steps(2) infinite; }
+.is-just-repaired .ship-repair-flash { animation:shipRepairFlash 1s steps(10) reverse forwards; }
+.arcade-port .is-repairing .port-hub-marker b { animation:arcadeBlink .25s steps(1) infinite; }
+@keyframes shipRepairFlash { 0% { opacity:0; } 60% { opacity:.6; } 100% { opacity:1; } }
+@keyframes shipRepairShake { from { transform:translate(-2px,1px); } to { transform:translate(2px,-1px); } }
+.arcade-port.is-ship-repaired .port-hub-marker { color:#7dff9a; box-shadow:-3px 0 0 0 #7dff9a,3px 0 0 0 #7dff9a,0 -3px 0 0 #7dff9a,0 3px 0 0 #7dff9a; }
+.arcade-port.is-ship-repaired .port-repair-panel h2 { color:#7dff9a; text-shadow:2px 2px 0 #12617b; }
+.arcade-port .port-repair-status.is-repaired { box-shadow:inset 0 0 0 2px #7dff9a,inset 4px 4px 0 #05030f; }
+.arcade-port .port-repair-status.is-repaired b { color:#7dff9a; }
+@media (prefers-reduced-motion:reduce) {
+  .arcade-port .port-repair-button,.is-repairing .ship-repair-flash,.is-repairing .port-ship-frame img,.is-just-repaired .ship-repair-flash { animation:none; }
+}
+
 /* Fase 2: ícones dos insetos e estado da jaula do capitão na barra lateral. */
 .campaign-opponent.campaign-insect > img { width:24px; height:24px; image-rendering:pixelated; filter:drop-shadow(0 2px 0 #071016); }
 .campaign-opponent.campaign-cage-row { border-top:1px solid #ffffff1a; background:#0a140f66; }
@@ -2147,3 +2169,543 @@ kbd,
 .campaign-cage-row.is-free > span { color:#ffd24d; }
 @keyframes cage-row-blink { 50% { opacity:.4; } }
 @media (prefers-reduced-motion: reduce) { .campaign-cage-row.is-open > span { animation:none; } }
+
+/* ---------------------------------------------------------------- Barra rápida na tela do mapa */
+.campaign-hotbar { position:absolute; z-index:8; left:50%; bottom:88px; transform:translateX(-50%); display:grid; justify-items:center; gap:6px; pointer-events:auto; image-rendering:pixelated; }
+.campaign-hotbar-held { padding:3px 8px; background:#05030fcc; color:#ffe14d; font:500 7px Silkscreen; letter-spacing:.08em; text-shadow:1px 1px 0 #ff4fa3; white-space:nowrap; }
+.campaign-hotbar.is-switching .campaign-hotbar-held { animation:hotbarHeldPop .35s steps(3) both; }
+.campaign-hotbar-slots { display:grid; grid-template-columns:repeat(9,40px); gap:4px; padding:5px; background:#120c2e; box-shadow:-4px 0 0 0 #4ff3ff,4px 0 0 0 #4ff3ff,0 -4px 0 0 #4ff3ff,0 4px 0 0 #4ff3ff,inset 0 0 0 3px #2a1f5c,8px 8px 0 0 #05030fb0; }
+.campaign-hotbar-slot { position:relative; display:grid; place-items:center; width:40px; height:40px; padding:0; border:0; background:#0b0820; box-shadow:inset 0 0 0 2px #2a1f5c,inset 4px 4px 0 #05030f; cursor:pointer; }
+.campaign-hotbar-slot.is-filled { background:#1b1446; }
+.campaign-hotbar-slot > svg { width:64%; height:64%; filter:drop-shadow(2px 2px 0 #05030f); }
+.campaign-hotbar-slot > small { position:absolute; top:3px; left:4px; color:#ffe14d; font:6px Silkscreen; }
+.campaign-hotbar-slot:hover,.campaign-hotbar-slot:focus-visible { outline:0; box-shadow:inset 0 0 0 2px #4ff3ff,inset 4px 4px 0 #05030f; }
+.campaign-hotbar-slot[aria-pressed="true"] { z-index:1; background:#2a1f5c; box-shadow:0 0 0 3px #ffe14d,0 0 0 5px #05030f,inset 0 0 0 2px #ff4fa3; transform:translateY(-3px); }
+.campaign-hotbar-slot[aria-pressed="true"] > small { color:#fff; }
+@keyframes hotbarHeldPop { 0% { transform:translateY(4px); opacity:.2; } 100% { transform:none; opacity:1; } }
+@media (max-width: 820px) {
+  .campaign-hotbar { bottom:auto; top:clamp(62px,10vh,90px); }
+  .campaign-hotbar-slots { grid-template-columns:repeat(9,30px); gap:2px; padding:3px; }
+  .campaign-hotbar-slot { width:30px; height:30px; }
+  .campaign-hotbar-held { font-size:6px; }
+}
+
+/* ---------------------------------------------------------------- Bolhas do Kraken no mapa */
+.kraken-bubbles { pointer-events:none; }
+.kraken-bubble { fill:#e8fbff; stroke:#0a3f6e; stroke-width:1.5; opacity:0; transform-box:fill-box; transform-origin:center; animation:krakenBubble 2.2s steps(8) infinite; }
+.kraken-bubble-shadow { fill:#0a2a55; opacity:.45; transform-box:fill-box; transform-origin:center; animation:krakenShadow 3.4s ease-in-out infinite; }
+.kraken-bubble-ripple { fill:none; stroke:#ffffff; stroke-width:2; opacity:0; transform-box:fill-box; transform-origin:center; animation:krakenRipple 2.6s steps(6) infinite; }
+.kraken-bubble-ripple.is-late { animation-delay:1.3s; }
+.kraken-bubbles.is-selected .kraken-bubble { fill:#fff7a8; }
+@keyframes krakenBubble { 0% { opacity:0; transform:translateY(6px) scale(.6); } 20% { opacity:1; } 80% { opacity:.9; } 100% { opacity:0; transform:translateY(-14px) scale(1.15); } }
+@keyframes krakenShadow { 0%,100% { transform:translateX(-4px) scale(1); } 50% { transform:translateX(5px) scale(1.12,.9); } }
+@keyframes krakenRipple { 0% { opacity:.8; transform:scale(.35); } 100% { opacity:0; transform:scale(1.25); } }
+
+/* ---------------------------------------------------------------- Luta contra o Kraken */
+.campaign-battle-kraken { background:radial-gradient(ellipse at 50% 30%,#0f4a7a 0,#0a2446 46%,#05061a 100%); }
+.campaign-battle-kraken .campaign-game-name > span { color:#ff4fa3; }
+.campaign-battle-kraken .campaign-game-name > b { color:#ffe14d; text-shadow:0 2px #4f1880; }
+.campaign-battle-kraken .campaign-phase-back { border-color:#7a2bb8; border-bottom-color:#3a0f5a; background:#2a1046; color:#f4e8ff; }
+.campaign-battle-kraken .campaign-port-arena { border-color:#14061f; outline-color:#ff4fa3; background-color:#0a1a33; box-shadow:0 0 0 3px #05030f,0 0 0 7px #7a2bb8,0 24px 60px #0009,inset 0 0 0 3px #2a1046; animation:none; }
+.campaign-battle-kraken .campaign-port-arena canvas { box-shadow:0 0 0 3px #14061f,0 0 0 5px #a64fe0; }
+.campaign-battle-kraken .corner-mark { border-color:#ff4fa3; }
+.campaign-battle-kraken .campaign-battle-sidebar { border-color:#7a2bb8; background:linear-gradient(160deg,#2c1350,#0d0a26); }
+.campaign-boss-row > i { width:18px; height:18px; background:radial-gradient(circle at 35% 40%,#ffe46b 0 18%,transparent 20%),radial-gradient(circle at 70% 40%,#ffe46b 0 18%,transparent 20%),#7a2bb8; border-radius:50% 50% 30% 30%; box-shadow:0 0 0 2px #14061f; }
+.campaign-boss-moves { display:grid; gap:6px; margin-top:10px; padding:9px 10px; border:1px solid #7a2bb866; background:#0b081ccc; }
+.campaign-boss-moves small { color:#ff4fa3; font:500 7px Silkscreen; letter-spacing:.12em; }
+.campaign-boss-moves p { margin:0; color:#e4d6ff; font:600 11px/1.35 system-ui,sans-serif; }
+.arcade-item-get-kraken .arcade-item-banner h2 + h2 { margin-top:2px; }
+
+/* ---------------------------------------------------------------- Cutscene da pescaria */
+.kraken-cutscene { --bar:clamp(22px,6vh,48px); position:fixed; inset:0; z-index:100; overflow:hidden; background:#000; color:#fff; cursor:pointer; animation:captainSceneIn .45s steps(5) both; }
+.kraken-scene-view { position:absolute; inset:var(--bar) 0; width:100%; height:calc(100% - var(--bar) * 2); object-fit:cover; image-rendering:pixelated; }
+.kraken-scene-line { position:absolute; z-index:5; left:50%; bottom:calc(var(--bar) + clamp(14px,4vh,36px)); transform:translateX(-50%); width:min(720px,calc(100% - 32px)); margin:0; padding:12px 16px; border:3px solid #fff; background:#05030fd9; box-shadow:6px 6px 0 #05030f99; color:#fff; font:500 clamp(8px,1.5vw,12px)/1.6 Silkscreen; text-align:center; }
+.kraken-scene-card { position:absolute; z-index:5; left:50%; top:calc(var(--bar) + clamp(18px,7vh,70px)); display:grid; justify-items:center; gap:6px; padding:14px 26px; border-top:3px solid #ff4fa3; border-bottom:3px solid #ff4fa3; background:#05030fd9; opacity:0; transform:translate(-50%,-20px) scale(.8); transition:opacity .25s steps(3),transform .25s steps(3); pointer-events:none; }
+.kraken-scene-card small { color:#c9a6ff; font:500 clamp(7px,1.2vw,10px) Silkscreen; letter-spacing:.2em; }
+.kraken-scene-card strong { color:#ffe14d; font:700 clamp(20px,4.6vw,44px) Silkscreen; letter-spacing:.06em; text-shadow:3px 3px 0 #ff4fa3,6px 6px 0 #05030f; }
+.kraken-scene-card span { color:#e8f1ff; font:500 clamp(7px,1.2vw,10px) Silkscreen; }
+.kraken-cutscene.show-card .kraken-scene-card { opacity:1; transform:translate(-50%,0) scale(1); }
+.kraken-cutscene.show-card .kraken-scene-card strong { animation:arcadeBlink .5s steps(1) 3; }
+.kraken-scene-flash { position:absolute; inset:0; z-index:7; background:#fff; opacity:0; pointer-events:none; }
+.kraken-cutscene.is-flashing .kraken-scene-flash { opacity:1; transition:opacity .35s steps(4); }
+@media (prefers-reduced-motion: reduce) {
+  .kraken-bubble,.kraken-bubble-ripple,.kraken-bubble-shadow,.campaign-hotbar.is-switching .campaign-hotbar-held,.kraken-cutscene,.kraken-cutscene.show-card .kraken-scene-card strong { animation:none; }
+  .kraken-bubble { opacity:.85; }
+}
+
+/* Viagem de navio e Ampéria, a cidade da energia no continente. */
+.arcade-port .port-travel-note { display:flex; align-items:center; gap:10px; margin-top:14px; padding:9px 11px; background:#0b0820; box-shadow:inset 0 0 0 2px #4ff3ff; color:#d6f8ff; font:12px/1.45 "Pixelify Sans",sans-serif; }
+.arcade-port .port-travel-note > i { display:grid; width:24px; flex:none; }
+.arcade-port .port-travel-note svg { width:100%; }
+.arcade-port .port-travel-button { background:#4ff3ff; box-shadow:-3px 0 0 0 #05030f,3px 0 0 0 #05030f,0 -3px 0 0 #05030f,0 3px 0 0 #05030f,inset 0 -5px 0 #1a9fc0,inset 0 3px 0 #d8fdff,6px 6px 0 0 #000a; }
+.arcade-port .port-travel-button:hover,.arcade-port .port-travel-button:focus-visible { background:#8ff8ff; }
+.voyage-scene-card { border-color:#4ff3ff; }
+.voyage-scene-card strong { text-shadow:3px 3px 0 #2a6fb8,6px 6px 0 #05030f; }
+.city-atlas { background:#0f2152; }
+.city-map .city-ship { filter:brightness(calc(1 - .38 * var(--night,0))) saturate(calc(1 + .15 * var(--night,0))) hue-rotate(calc(8deg * var(--night,0))) drop-shadow(0 7px 0 #070d24) drop-shadow(0 0 14px rgb(66 200 255 / calc(.56 * var(--night,0)))); }
+/* Tela de fliperama por cima da cidade: linhas de varredura, borda escurecida e um leve brilho magenta/ciano nos cantos. */
+.city-crt { opacity:calc(.35 + .65 * var(--night,0)); position:absolute; z-index:6; inset:0; pointer-events:none; background:
+  repeating-linear-gradient(180deg,#05030f2e 0 1px,transparent 1px 3px),
+  radial-gradient(ellipse at 50% 50%,transparent 58%,#05030f99 100%),
+  linear-gradient(120deg,#ff3fd012,transparent 30%,transparent 70%,#3ff3ff14); }
+.city-crt::after { content:""; position:absolute; inset:0; background:linear-gradient(180deg,transparent,#7cf0ff0d 50%,transparent); background-size:100% 220px; background-repeat:no-repeat; animation:cityCrtSweep 7s linear infinite; }
+@keyframes cityCrtSweep { from { background-position:0 -220px; } to { background-position:0 calc(100% + 220px); } }
+.city-map .city-ground,.city-map .city-prop,.city-map .city-ship,.city-map .city-car,.city-map .city-building-art,.city-map .city-neon { image-rendering:pixelated; }
+/* Na cidade o nome já aparece no letreiro de chegada e no selo do mapa: o cartão do título sai da frente. */
+.city-screen .campaign-heading { display:none; }
+/* Atropelamento: estrela de pancada e um tranco rápido na tela. */
+.city-hit-burst polygon { fill:#fff5c4; stroke:#f0c238; stroke-width:3; stroke-linejoin:round; transform-box:fill-box; transform-origin:center; animation:cityHitBurst .6s ease-out forwards; }
+@keyframes cityHitBurst { 0% { transform:scale(.3); opacity:1; } 40% { transform:scale(1.15); opacity:1; } 100% { transform:scale(1.4); opacity:0; } }
+.city-atlas.is-city-hit .city-map { animation:cityHitShake .32s steps(2,end); }
+@keyframes cityHitShake { 0% { transform:translate(6px,-3px); } 25% { transform:translate(-5px,4px); } 50% { transform:translate(4px,2px); } 75% { transform:translate(-3px,-2px); } 100% { transform:none; } }
+@media (prefers-reduced-motion: reduce) { .city-atlas.is-city-hit .city-map { animation:none; } }
+.city-map .city-neon { --neon:calc(.2 + .8 * var(--night,0)); opacity:var(--neon); mix-blend-mode:screen; animation:cityNeon 4.2s ease-in-out infinite; }
+.city-map .city-building-arcade .city-neon { animation-duration:1.1s; }
+.city-map .city-building-warehouse .city-neon { animation-duration:4.6s; }
+.city-map .city-car { filter:drop-shadow(0 0 4px rgb(79 243 255 / calc(.25 + .42 * var(--night,0)))) drop-shadow(0 0 10px rgb(255 79 216 / calc(.33 * var(--night,0)))); }
+@keyframes cityNeon { 0%,100% { opacity:var(--neon); } 50% { opacity:calc(.6 * var(--neon)); } }
+/* O naufrágio já traz a própria água rasa: sem a sombra dura que contornaria a poça. */
+.city-map #island-wreck { filter:brightness(calc(1 - .38 * var(--night,0))) saturate(calc(1 + .15 * var(--night,0))); }
+/* Ilha: a espuma das ondas vai e volta na praia, quadro a quadro. */
+.island-foam { opacity:calc(1 - .62 * var(--night,0)); }
+.island-foam image { opacity:0; animation:islandFoam 3.6s steps(1,end) calc(var(--frame) * .9s) infinite; }
+@keyframes islandFoam { 0% { opacity:1; } 25%,100% { opacity:0; } }
+@media (prefers-reduced-motion: reduce) { .island-foam image { animation:none; } #island-foam-1 { opacity:1; } }
+.city-monument-glow { fill:#ffe14d; opacity:0; transform-box:fill-box; transform-origin:center; animation:cityMonumentPulse 2.4s ease-out infinite; }
+.city-monument-glow.is-late { animation-delay:1.2s; fill:#4ff3ff; }
+@keyframes cityMonumentPulse { 0% { opacity:.55; transform:scale(.6); } 100% { opacity:0; transform:scale(2.6); } }
+.city-screen .stage-map-title { border-color:#4ff3ff; background:#0b1d3add; color:#bff6ff; box-shadow:3px 4px #05030f; }
+.city-arrival-banner { position:absolute; z-index:8; left:50%; top:30%; display:grid; justify-items:center; gap:6px; padding:16px 34px; border-top:3px solid #4ff3ff; border-bottom:3px solid #4ff3ff; background:#05030fd9; opacity:0; transform:translate(-50%,-50%); pointer-events:none; }
+.city-arrival-banner small { color:#9ff6ff; font:500 clamp(7px,1.2vw,10px) Silkscreen; letter-spacing:.24em; }
+.city-arrival-banner strong { color:#ffe14d; font:700 clamp(22px,5vw,46px) Silkscreen; letter-spacing:.08em; text-shadow:3px 3px 0 #2a6fb8,6px 6px 0 #05030f; }
+.city-arrival-banner span { color:#e8f1ff; font:500 clamp(7px,1.2vw,10px) Silkscreen; }
+.city-screen.is-arriving .city-arrival-banner { animation:cityBanner 3.6s steps(18) .5s both; }
+@keyframes cityBanner { 0% { opacity:0; transform:translate(-50%,-30%); } 12%,78% { opacity:1; transform:translate(-50%,-50%); } 100% { opacity:0; transform:translate(-50%,-60%); } }
+/* Dia e noite: --night (0 a 1) e --dusk (0 a 1) vêm de day-night.js. */
+.city-map .city-night-art { opacity:var(--night,0); }
+.stage-atlas[data-sky="day"] .city-night-art,.stage-atlas[data-sky="night"] .city-day-art { visibility:hidden; }
+.sky-dusk { position:absolute; inset:0; pointer-events:none; }
+.sky-dusk { z-index:5; background:linear-gradient(180deg,#ff9a3c,#ff5a6a 60%,#a03fb0); mix-blend-mode:soft-light; opacity:calc(.8 * var(--dusk,0)); }
+.stage-atlas:not([data-sky="twilight"]) .sky-dusk { display:none; }
+.atlas-lights { z-index:4; pointer-events:none; }
+/* Mostrador do dia e da noite. */
+.day-clock { --clock:#ffe14d; display:grid; grid-template-columns:auto auto; align-items:center; gap:5px 9px; padding:7px 10px; background:#120c2e; box-shadow:-3px 0 0 0 var(--clock),3px 0 0 0 var(--clock),0 -3px 0 0 var(--clock),0 3px 0 0 var(--clock),inset 0 0 0 2px #2a1f5c,6px 6px 0 0 #05030fb0; }
+.day-clock[data-phase="night"] { --clock:#8fa4e0; }
+.day-clock[data-phase="day"] .is-night,.day-clock[data-phase="night"] .is-day { display:none; }
+.day-clock-icon i { display:block; }
+.day-clock-icon svg { display:block; width:26px; height:26px; }
+.day-clock-copy { display:grid; gap:4px; }
+.day-clock-copy b { color:var(--clock); font:500 10px Silkscreen; letter-spacing:.08em; text-shadow:1px 1px 0 #05030f; }
+.day-clock-copy small { color:#b9b0e0; font:500 7px Silkscreen; white-space:nowrap; }
+.day-clock-copy em { display:inline-block; min-width:5ch; color:#fff; font-style:normal; }
+.day-clock-bar { grid-column:1 / -1; height:5px; background:linear-gradient(90deg,var(--clock) calc(var(--cells,10) * 10%),#2a1f5c 0); -webkit-mask:repeating-linear-gradient(90deg,#000 0 calc(10% - 2px),transparent 0 10%); mask:repeating-linear-gradient(90deg,#000 0 calc(10% - 2px),transparent 0 10%); }
+/* Ao desembarcar, o clarão branco da cutscene se desfaz sobre o novo mapa. */
+.stage-screen.is-arriving .stage-atlas::after { content:""; position:absolute; inset:0; z-index:20; background:#fff; pointer-events:none; animation:voyageArriveFade .9s steps(9) forwards; }
+@keyframes voyageArriveFade { from { opacity:1; } to { opacity:0; visibility:hidden; } }
+@media (prefers-reduced-motion:reduce) {
+  .city-crt::after { animation:none; display:none; }
+  .city-map .city-neon,.city-monument-glow,.city-screen.is-arriving .city-arrival-banner,.stage-screen.is-arriving .stage-atlas::after { animation:none; }
+  .stage-screen.is-arriving .stage-atlas::after { display:none; }
+}
+
+/* ---------------------------------------------------------------- Ampéria: carteira, mapa, lojas e laboratório */
+.city-hud { position:absolute; z-index:8; top:clamp(132px,19vh,176px); right:clamp(14px,3vw,42px); display:grid; justify-items:end; gap:10px; pointer-events:auto; image-rendering:pixelated; }
+.city-wallet { display:flex; gap:6px; padding:6px 8px; background:#120c2e; box-shadow:-3px 0 0 0 #ffe14d,3px 0 0 0 #ffe14d,0 -3px 0 0 #ffe14d,0 3px 0 0 #ffe14d,inset 0 0 0 2px #2a1f5c,6px 6px 0 0 #05030fb0; }
+.city-wallet > span { display:flex; align-items:center; gap:5px; padding:2px 6px 2px 3px; background:#0b0820; box-shadow:inset 0 0 0 2px #2a1f5c; }
+.city-wallet svg { width:18px; height:18px; filter:drop-shadow(1px 1px 0 #05030f); }
+.city-wallet b { color:#fff5c4; font:500 10px Silkscreen; text-shadow:1px 1px 0 #05030f; min-width:2ch; }
+.city-wallet-lives b { color:#ffd0c8; }
+.city-wallet small { color:#8f86bd; font:500 6px Silkscreen; letter-spacing:.08em; }
+.city-wallet.is-paid .city-wallet-coins b { animation:walletPaid .45s steps(3) both; }
+@keyframes walletPaid { 0% { color:#ff4fa3; transform:translateY(-3px); } 100% { transform:none; } }
+.city-map-toggle { --pix:#ffe14d; position:relative; display:grid; grid-template-columns:auto auto; align-items:center; gap:2px 7px; padding:7px 10px 7px 8px; border:0; background:#120c2e; box-shadow:-4px 0 0 0 var(--pix),4px 0 0 0 var(--pix),0 -4px 0 0 var(--pix),0 4px 0 0 var(--pix),inset 0 0 0 3px #2a1f5c,8px 8px 0 0 #05030fb0; color:#ffe14d; cursor:pointer; }
+.city-map-toggle > svg { grid-row:span 2; width:34px; height:26px; filter:drop-shadow(2px 2px 0 #05030f); }
+.city-map-toggle > span { font:500 8px Silkscreen; letter-spacing:.1em; text-shadow:1px 1px 0 #ff4fa3; }
+.city-map-toggle > kbd { justify-self:start; padding:2px 5px 3px; background:#f3efff; color:#120c2e; font:500 6px Silkscreen; box-shadow:inset 0 -2px 0 #9d94c8; }
+.city-map-toggle:hover,.city-map-toggle:focus-visible { --pix:#4ff3ff; outline:0; }
+.city-map-toggle:hover > svg,.city-map-toggle:focus-visible > svg { animation:arcadeHop .5s steps(2) infinite; }
+.city-map-toggle:active { transform:translate(3px,3px); }
+@media (max-width: 820px) { .city-hud { top:auto; bottom:170px; } }
+
+/* Casas de habilidade equipada, no fim da mochila. */
+.minecraft-ability-label { margin:18px 0 8px; color:#ffe14d; font:500 7px Silkscreen; letter-spacing:.14em; }
+.minecraft-ability-label::before { content:"ϟ "; color:#ff4fa3; }
+.minecraft-ability-row { display:grid; grid-template-columns:minmax(132px,33%) 1fr; align-items:center; gap:14px; }
+.minecraft-ability-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.minecraft-ability-slot { background:#1a0d33; box-shadow:inset 0 0 0 2px #ffe14d66,inset 4px 4px 0 #05030f; }
+.minecraft-ability-slot.minecraft-slot-filled { background:#2a1650; box-shadow:inset 0 0 0 2px #ffe14d,inset 4px 4px 0 #05030f,0 0 12px #ffe14d44; }
+.minecraft-ability-placeholder { color:#ffe14d40; font:500 18px Silkscreen; font-style:normal; pointer-events:none; }
+.minecraft-ability-note { margin:0; color:#b9b0e0; font:12px/1.5 "Pixelify Sans",sans-serif; }
+.minecraft-ability-note.is-warning { color:#ff8a98; animation:abilityWarn .4s steps(2) 2; }
+@keyframes abilityWarn { 50% { transform:translateX(3px); } }
+@media (max-width: 560px) { .minecraft-ability-row { grid-template-columns:1fr; } }
+
+/* Laboratório por dentro. */
+.lab-screen { grid-template-rows:auto 1fr auto; background:radial-gradient(ellipse at 50% 45%,#1b2a55 0,#080d20 70%); }
+.lab-stage { position:relative; display:grid; place-items:center; align-content:center; gap:12px; padding:14px 0; }
+.lab-frame { position:relative; width:min(100%,calc((100dvh - 220px) * 1.6),1024px); aspect-ratio:512 / 320; box-shadow:-6px 0 0 0 #4ff3ff,6px 0 0 0 #4ff3ff,0 -6px 0 0 #4ff3ff,0 6px 0 0 #4ff3ff,14px 14px 0 0 #000a; image-rendering:pixelated; }
+.lab-frame > canvas { display:block; width:100%; height:100%; image-rendering:pixelated; background:#12162a; }
+.lab-frame::after { content:""; position:absolute; inset:0; pointer-events:none; background:repeating-linear-gradient(180deg,#05030f24 0 1px,transparent 1px 3px),radial-gradient(ellipse at 50% 50%,transparent 62%,#05030f80 100%); }
+.lab-title { position:absolute; z-index:2; top:10px; left:10px; padding:6px 10px; border:2px solid #4ff3ff; background:#0b1d3add; color:#bff6ff; font:700 8px Silkscreen; letter-spacing:.12em; box-shadow:3px 4px #05030f; }
+.lab-title > span { margin-right:6px; color:#ffe14d; }
+.lab-prompt { transform:translate(-50%,0); }
+.lab-prompt > button { display:block; white-space:nowrap; margin:0; padding:8px 11px; border:1px solid #eaffb0; border-bottom:3px solid #477d70; background:#1c756b; color:#f5fff7; font:700 8px Silkscreen,system-ui,sans-serif; box-shadow:0 4px 14px #04142199; cursor:pointer; }
+.lab-prompt > button:hover,.lab-prompt > button:focus-visible { background:#299887; outline:2px solid #ffe14d; outline-offset:2px; }
+.lab-dialog { position:absolute; z-index:4; left:3%; right:3%; bottom:4%; display:grid; grid-template-columns:auto 1fr; gap:4px 12px; padding:clamp(9px,2vw,14px); background:#05030ff2; box-shadow:-4px 0 0 0 #f3efff,4px 0 0 0 #f3efff,0 -4px 0 0 #f3efff,0 4px 0 0 #f3efff,inset 0 0 0 3px #2a1f5c,8px 8px 0 0 #000a; color:#f3efff; cursor:pointer; animation:labDialogIn .2s steps(3) both; }
+@keyframes labDialogIn { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:none; } }
+.lab-dialog[hidden] { display:none; }
+.lab-dialog .arcade-dialog-portrait { background:#2a1f5c; box-shadow:inset 0 0 0 2px #ffe14d,inset 0 0 0 4px #05030f; }
+.lab-dialog .arcade-dialog-portrait svg { width:80%; animation:none; }
+.lab-dialog-page { color:#8f86bd; font:500 6px Silkscreen; }
+.lab-dialog .arcade-continue { visibility:visible; opacity:.35; }
+.lab-dialog.is-ready .arcade-continue { opacity:1; }
+.lab-dialog.is-ready .arcade-continue b { display:inline-block; animation:arcadeHop .5s steps(2) infinite; }
+.lab-reward { position:absolute; z-index:5; inset:0; display:grid; place-items:center; background:#05030fa8; }
+.lab-reward[hidden] { display:none; }
+.lab-reward-card { display:grid; justify-items:center; gap:12px; width:min(420px,88%); padding:18px 20px; background:#120c2e; box-shadow:-5px 0 0 0 #ffe14d,5px 0 0 0 #ffe14d,0 -5px 0 0 #ffe14d,0 5px 0 0 #ffe14d,inset 0 0 0 3px #2a1f5c,10px 10px 0 0 #000a; text-align:center; animation:arcadePanelIn .3s steps(4) both; }
+.lab-reward-card .arcade-item-flash { animation:arcadeBlink .5s steps(1) 6; }
+.lab-reward-items { display:flex; flex-wrap:wrap; justify-content:center; gap:10px; }
+.lab-reward-items > span { display:flex; align-items:center; gap:8px; padding:8px 10px; background:#05030f; box-shadow:inset 0 0 0 2px #4ff3ff; }
+.lab-reward-items svg { width:30px; height:26px; }
+.lab-reward-items b { color:#fff; font:500 8px Silkscreen; }
+.lab-reward-card p { margin:0; color:#d8d2f0; font:13px/1.5 "Pixelify Sans",sans-serif; }
+.lab-reward-actions { display:flex; flex-wrap:wrap; justify-content:center; gap:10px; }
+.lab-reward-actions button { padding:9px 12px; border:0; background:#4ff3ff; color:#05030f; font:500 8px Silkscreen; cursor:pointer; box-shadow:-3px 0 0 0 #05030f,3px 0 0 0 #05030f,0 -3px 0 0 #05030f,0 3px 0 0 #05030f,inset 0 -4px 0 #1a9fc0; }
+.lab-reward-actions button + button { background:#ffe14d; box-shadow:-3px 0 0 0 #05030f,3px 0 0 0 #05030f,0 -3px 0 0 #05030f,0 3px 0 0 #05030f,inset 0 -4px 0 #c08a1c; }
+.lab-reward-actions button:hover,.lab-reward-actions button:focus-visible { filter:brightness(1.15); outline:2px solid #ff4fa3; outline-offset:4px; }
+.lab-hud { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:14px; }
+.lab-help { margin:0; color:#b9e9f2; font:500 8px/1.6 Silkscreen; text-align:center; }
+.lab-help[hidden] { visibility:hidden; display:block; }
+.lab-controls { position:static; justify-self:start; }
+@media (min-width: 821px) and (hover:hover) { .lab-controls { display:none; } }
+
+/* Mapa de Ampéria com os marcadores das missões e lojas. */
+.city-guide-panel { width:min(1180px,calc(100% - 16px)); }
+.city-guide-body { display:grid; grid-template-columns:minmax(0,1fr) 300px; gap:16px; margin-top:14px; }
+.city-guide-map { position:relative; align-self:start; aspect-ratio:100 / 75; overflow:hidden; background:#1c6abc; box-shadow:0 0 0 3px #05030f,0 0 0 6px #c9b27a,0 0 0 9px #05030f; }
+.city-guide-picture { position:absolute; inset:0; width:100%; height:100%; image-rendering:pixelated; filter:saturate(.85) brightness(.9); }
+.city-guide-picture image { image-rendering:pixelated; }
+.city-guide-grid { position:absolute; inset:0; pointer-events:none; background:linear-gradient(#f4ecd614 1px,transparent 1px) 0 0/5% 6.667%,linear-gradient(90deg,#f4ecd614 1px,transparent 1px) 0 0/5% 6.667%,radial-gradient(ellipse at 50% 50%,transparent 55%,#05030f99 100%); }
+.city-guide-marker { position:absolute; z-index:2; display:grid; place-items:center; width:30px; height:30px; padding:0; border:0; transform:translate(-50%,-100%); color:#05030f; cursor:pointer; filter:drop-shadow(2px 3px 0 #05030fcc); }
+.city-guide-marker::after { content:""; position:absolute; left:50%; bottom:-7px; width:8px; height:8px; transform:translateX(-50%) rotate(45deg); background:inherit; box-shadow:2px 2px 0 #05030f; z-index:-1; }
+.city-guide-marker > b { font:700 14px Silkscreen; line-height:1; }
+.city-guide-marker > small { position:absolute; top:-7px; right:-7px; display:grid; place-items:center; width:15px; height:15px; background:#05030f; color:#ffe14d; font:500 7px Silkscreen; }
+.city-guide-marker > svg { width:68%; height:68%; }
+.city-guide-marker.is-main { background:#ffe14d; box-shadow:inset 0 0 0 2px #05030f,inset -3px -3px 0 #c08a1c; animation:guidePulse 1.6s steps(2) infinite; }
+.city-guide-marker.is-side { border-radius:50%; background:#7cf0ff; box-shadow:inset 0 0 0 2px #05030f,inset -3px -3px 0 #0f86b0; }
+.city-guide-marker.is-side::after { display:none; }
+.city-guide-marker.is-shop { background:#ffad5e; box-shadow:inset 0 0 0 2px #05030f,inset -3px -3px 0 #b5521f; }
+.city-guide-marker.is-lab { background:#d8d2f0; box-shadow:inset 0 0 0 2px #05030f,inset -3px -3px 0 #8f86bd; }
+.city-guide-marker.is-done { filter:grayscale(.6) drop-shadow(2px 3px 0 #05030fcc); animation:none; }
+.city-guide-marker:hover,.city-guide-marker:focus-visible,.city-guide-marker.is-active { z-index:4; outline:3px solid #ff4fa3; outline-offset:3px; transform:translate(-50%,-100%) scale(1.18); }
+@keyframes guidePulse { 50% { transform:translate(-50%,calc(-100% - 3px)); } }
+.city-guide-here { position:absolute; z-index:3; display:grid; justify-items:center; transform:translate(-50%,-50%); pointer-events:none; }
+.city-guide-here > i { width:14px; height:14px; border-radius:50%; background:#ff4fa3; box-shadow:0 0 0 3px #fff,0 0 0 5px #05030f; animation:arcadeBlink .8s steps(1) infinite; }
+.city-guide-here > small { margin-top:4px; padding:2px 4px; background:#05030fd9; color:#fff; font:500 6px Silkscreen; }
+.city-guide-tip { position:absolute; z-index:6; display:grid; gap:4px; width:max-content; max-width:min(260px,80%); padding:9px 11px; background:#05030ff2; box-shadow:-3px 0 0 0 var(--tip,#ffe14d),3px 0 0 0 var(--tip,#ffe14d),0 -3px 0 0 var(--tip,#ffe14d),0 3px 0 0 var(--tip,#ffe14d),6px 6px 0 0 #000a; pointer-events:none; }
+.city-guide-tip[hidden] { display:none; }
+.city-guide-tip.is-side { --tip:#7cf0ff; } .city-guide-tip.is-shop { --tip:#ffad5e; } .city-guide-tip.is-lab { --tip:#d8d2f0; }
+.city-guide-tip b { color:#fff; font:500 9px/1.4 Silkscreen; }
+.city-guide-tip small { color:var(--tip,#ffe14d); font:500 6px/1.5 Silkscreen; letter-spacing:.08em; }
+.city-guide-tip p { margin:0; color:#d8d2f0; font:12px/1.45 "Pixelify Sans",sans-serif; }
+.city-guide-tip em { color:#fff5c4; font:500 6px Silkscreen; font-style:normal; }
+.city-guide-tip em[hidden] { display:none; }
+.city-guide-legend { display:grid; align-content:start; gap:12px; max-height:min(68vh,640px); overflow:auto; padding-right:4px; }
+.city-guide-intro { margin:0; color:#b9b0e0; font:12px/1.5 "Pixelify Sans",sans-serif; }
+.city-guide-legend-group h3 { margin:0 0 6px; color:#ff4fa3; font:500 7px Silkscreen; letter-spacing:.14em; }
+.city-guide-legend-group.is-main h3 { color:#ffe14d; } .city-guide-legend-group.is-side h3 { color:#7cf0ff; } .city-guide-legend-group.is-places h3 { color:#ffad5e; }
+.city-guide-legend-group ul { display:grid; gap:4px; margin:0; padding:0; list-style:none; }
+.city-guide-legend-item { display:grid; grid-template-columns:24px 1fr auto; align-items:center; gap:8px; width:100%; padding:5px 7px; border:0; background:#0b0820; box-shadow:inset 0 0 0 2px #2a1f5c; color:#f3efff; text-align:left; cursor:pointer; }
+.city-guide-legend-item:hover,.city-guide-legend-item:focus-visible { outline:0; background:#1b1446; box-shadow:inset 0 0 0 2px #ffe14d; }
+.city-guide-legend-item > i { display:grid; place-items:center; width:22px; height:22px; color:#05030f; font-style:normal; }
+.city-guide-legend-item > i b { font:700 11px Silkscreen; } .city-guide-legend-item > i small { display:none; }
+.city-guide-legend-item > i svg { width:80%; height:80%; }
+.city-guide-legend-item.is-main > i { background:#ffe14d; } .city-guide-legend-item.is-side > i { border-radius:50%; background:#7cf0ff; }
+.city-guide-legend-item.is-shop > i { background:#ffad5e; } .city-guide-legend-item.is-lab > i { background:#d8d2f0; }
+.city-guide-legend-item > span { display:grid; gap:2px; min-width:0; }
+.city-guide-legend-item b { font:500 7px/1.4 Silkscreen; }
+.city-guide-legend-item small { color:#8f86bd; font:11px/1.2 "Pixelify Sans",sans-serif; }
+.city-guide-legend-item > em { display:flex; align-items:center; gap:3px; color:#fff5c4; font:500 7px Silkscreen; font-style:normal; }
+.city-guide-legend-item > em svg { width:12px; height:12px; }
+@media (max-width: 900px) { .city-guide-body { grid-template-columns:1fr; } .city-guide-legend { max-height:none; } .city-guide-marker { width:22px; height:22px; } .city-guide-marker > b { font-size:10px; } }
+
+/* Lojas. */
+.city-shop-panel { width:min(760px,calc(100% - 16px)); }
+.city-shop-panel.is-battery { --pix:#5fe07c; } .city-shop-panel.is-market { --pix:#ffad5e; } .city-shop-panel.is-recharge { --pix:#ff5a6a; }
+.city-shop-top { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; margin-top:14px; }
+.city-shop-greeting { display:flex; align-items:center; gap:10px; flex:1 1 280px; margin:0; color:#f3efff; font:13px/1.5 "Pixelify Sans",sans-serif; }
+.city-shop-greeting > svg { flex:none; width:30px; height:30px; }
+.city-shop-list,.city-shop-lives ul { display:grid; gap:8px; margin:14px 0 0; padding:0; list-style:none; }
+.city-shop-item { display:grid; grid-template-columns:48px 1fr auto auto; align-items:center; gap:12px; padding:9px 11px; background:#0b0820; box-shadow:inset 0 0 0 2px #2a1f5c; }
+.city-shop-item.is-owned { opacity:.7; }
+.city-shop-icon { display:grid; place-items:center; width:48px; aspect-ratio:1; background:#1b1446; box-shadow:inset 0 0 0 2px #4a3a8c; }
+.city-shop-icon > svg { width:68%; height:68%; filter:drop-shadow(2px 2px 0 #05030f); }
+.city-shop-copy { display:grid; gap:4px; min-width:0; }
+.city-shop-copy b { color:#fff; font:500 9px Silkscreen; }
+.city-shop-copy small { color:#b9b0e0; font:12px/1.4 "Pixelify Sans",sans-serif; }
+.city-shop-price { display:flex; align-items:center; gap:4px; color:#fff5c4; font:500 10px Silkscreen; }
+.city-shop-price svg { width:16px; height:16px; }
+.city-shop-item.is-poor .city-shop-price { color:#ff8a98; }
+.city-shop-item button { min-width:92px; padding:9px 10px; border:0; background:#ffe14d; color:#05030f; font:500 8px Silkscreen; cursor:pointer; box-shadow:-3px 0 0 0 #05030f,3px 0 0 0 #05030f,0 -3px 0 0 #05030f,0 3px 0 0 #05030f,inset 0 -4px 0 #c08a1c; }
+.city-shop-item button:hover:not(:disabled),.city-shop-item button:focus-visible { filter:brightness(1.12); outline:2px solid #ff4fa3; outline-offset:4px; }
+.city-shop-item button:active:not(:disabled) { transform:translateY(2px); }
+.city-shop-item button:disabled { background:#2a1f5c; color:#8f86bd; cursor:not-allowed; box-shadow:-3px 0 0 0 #05030f,3px 0 0 0 #05030f,0 -3px 0 0 #05030f,0 3px 0 0 #05030f; }
+.city-shop-item.is-owned button:disabled { background:#1d6a3a; color:#e2ffd8; }
+.city-shop-lives { margin-top:14px; }
+.city-shop-lives > p { margin:10px 0 0; color:#b9b0e0; font:12px/1.5 "Pixelify Sans",sans-serif; }
+.city-shop-hearts { display:flex; flex-wrap:wrap; gap:6px; }
+.city-shop-hearts > i { display:grid; width:26px; opacity:.2; filter:grayscale(1); }
+.city-shop-hearts > i.is-full { opacity:1; filter:drop-shadow(2px 2px 0 #05030f); }
+.city-shop-hearts svg { width:100%; }
+.city-shop-status { min-height:1.5em; margin:12px 0 0; color:#7cf0ff; font:12px/1.5 "Pixelify Sans",sans-serif; }
+@media (max-width: 560px) { .city-shop-item { grid-template-columns:40px 1fr; } .city-shop-icon { width:40px; } .city-shop-price { grid-column:2; } .city-shop-item button { grid-column:1 / -1; } }
+@media (prefers-reduced-motion: reduce) {
+  .city-guide-marker.is-main,.city-guide-here > i,.city-map-toggle:hover > svg,.lab-reward-card,.lab-reward-card .arcade-item-flash,.lab-dialog,.lab-dialog.is-ready .arcade-continue b,.city-wallet.is-paid .city-wallet-coins b,.minecraft-ability-note.is-warning { animation:none; }
+}
+
+/* ---------------------------------------------------------------- Missão do cais (Rede do Pescador) */
+.campaign-battle-pier { background:radial-gradient(ellipse at 50% 20%,#1c3f66 0,#0b2240 44%,#040818 100%); }
+.campaign-battle-pier .campaign-game-name > span { color:#4ff3ff; }
+.campaign-battle-pier .campaign-game-name > b { color:#ffe14d; text-shadow:0 2px #5a3a24; }
+.campaign-battle-pier .campaign-phase-back { border-color:#8a5b31; border-bottom-color:#3a2418; background:#2a1b12; color:#fff2d6; }
+.campaign-battle-pier .campaign-port-arena { border-color:#0a0f1c; outline-color:#ffe14d; background-color:#0b2948; box-shadow:0 0 0 3px #05030f,0 0 0 7px #8a5b31,0 24px 60px #0009,inset 0 0 0 3px #3a2418; animation:none; }
+.campaign-battle-pier .campaign-port-arena canvas { box-shadow:0 0 0 3px #0a0f1c,0 0 0 5px #c28b45; }
+.campaign-battle-pier .corner-mark { border-color:#ffe14d; }
+.campaign-battle-pier .campaign-battle-sidebar { border-color:#8a5b31; background:linear-gradient(160deg,#16314f,#0a0f22); }
+.campaign-opponent.campaign-eel > i { width:22px; height:12px; border-radius:6px 9px 9px 6px; background:radial-gradient(circle at 78% 40%,#fff6a8 0 12%,transparent 14%),repeating-linear-gradient(90deg,#2f8f86 0 4px,#ffe14d 4px 6px),#2f8f86; box-shadow:0 0 0 2px #0a0f1c,0 0 8px #ffe14d66; }
+.campaign-opponent.campaign-eel-queen > i { background:radial-gradient(circle at 78% 40%,#fff 0 12%,transparent 14%),repeating-linear-gradient(90deg,#7a3fc0 0 4px,#ff7bf2 4px 6px),#7a3fc0; box-shadow:0 0 0 2px #0a0f1c,0 -3px 0 2px #ffd24d,0 0 8px #ff7bf266; }
+.campaign-opponent.campaign-eel > span { color:#ffd27a; }
+.campaign-opponent.campaign-net-row { border-top:1px solid #ffffff1a; background:#0a142466; }
+.campaign-opponent.campaign-net-row > i { width:20px; height:18px; border-radius:40%; background:repeating-linear-gradient(45deg,#e8dcb8 0 1px,transparent 1px 4px),repeating-linear-gradient(-45deg,#e8dcb8 0 1px,transparent 1px 4px),#2c4250; box-shadow:0 0 0 2px #0a0f1c,inset 4px -3px 0 -1px #ff8f3d; }
+.campaign-opponent.campaign-net-row > span { color:#8fdcff; }
+.campaign-opponent.campaign-net-row.is-free > span { color:#7dffcf; }
+.arcade-item-get-pier .arcade-item-banner h2 + h2 { margin-top:2px; color:#ffe14d; }
+.fisher-portrait { background:#12304a; box-shadow:inset 0 0 0 2px #ffd24d,inset 0 0 0 4px #05030f; }
+.fisher-portrait svg { width:82%; animation:none; }
+
+.city-fisher { overflow:visible; pointer-events:none; }
+.city-fisher canvas { display:block; width:96px; height:72px; image-rendering:pixelated; }
+.fisher-dialog { z-index:30; }
+.fisher-dialog .arcade-continue[hidden] { display:none; }
+.fisher-choices { grid-column:1 / -1; display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:8px 10px; margin-top:4px; }
+.fisher-choices[hidden] { display:none; }
+.fisher-quest-card { display:flex; align-items:center; gap:8px; margin-right:auto; padding:6px 10px 6px 6px; background:#12304a; box-shadow:inset 0 0 0 2px #2c5a7a; animation:fisherDialogIn .2s steps(3) both; }
+.fisher-quest-card > i { display:grid; place-items:center; width:30px; height:30px; background:#0a1a2c; box-shadow:inset 0 0 0 2px #4ff3ff55; }
+.fisher-quest-card > i svg { width:24px; }
+.fisher-quest-card > span { display:grid; gap:2px; }
+.fisher-quest-card small { color:#4ff3ff; font:500 6px Silkscreen; letter-spacing:.1em; }
+.fisher-quest-card b { color:#f3efff; font:600 12px "Pixelify Sans",sans-serif; }
+.fisher-quest-card em { display:flex; align-items:center; gap:4px; margin-left:6px; color:#ffe14d; font:500 9px Silkscreen; font-style:normal; }
+.fisher-quest-card em svg { width:14px; }
+.fisher-choice { padding:9px 14px; border:0; background:#1b2340; box-shadow:inset 0 0 0 2px #4a5a8a,0 3px 0 #05030f; color:#dfe6ff; font:500 clamp(7px,1.3vw,9px) Silkscreen; cursor:pointer; animation:fisherDialogIn .2s steps(3) both; }
+.fisher-choice.is-primary { background:#ffe14d; box-shadow:inset 0 0 0 2px #fff6a8,0 3px 0 #8a6a12; color:#05030f; }
+.fisher-choice.is-primary b { display:inline-block; animation:arcadeHop .5s steps(2) infinite; }
+.fisher-choice:hover,.fisher-choice:focus-visible { outline:3px solid #4ff3ff; outline-offset:2px; }
+@media (prefers-reduced-motion: reduce) {
+  .fisher-choice,.fisher-quest-card,.fisher-choice.is-primary b { animation:none; }
+}
+.city-atlas .fisher-dialog { position:fixed; left:0; right:0; bottom:clamp(12px,4vh,32px); width:min(780px,calc(100% - 24px)); margin:0 auto; }
+.city-atlas .fisher-dialog { animation:fisherDialogIn .22s steps(3) both; }
+@keyframes fisherDialogIn { from { opacity:0; transform:translateY(24px); } to { opacity:1; transform:none; } }
+@media (prefers-reduced-motion: reduce) { .city-atlas .fisher-dialog { animation:none; } }
+
+/* ---------------------------------------------------------------- Missão do gato (O Gato Eletrizado) */
+.city-npc { overflow:visible; pointer-events:none; }
+.city-npc canvas { display:block; image-rendering:pixelated; }
+.fisher-portrait.is-cat-lady { background:#4a2458; box-shadow:inset 0 0 0 2px #ff9ec4,inset 0 0 0 4px #05030f; }
+.cat-tracker { display:flex; align-items:center; gap:9px; padding:6px 10px 6px 6px; background:#120c2e; box-shadow:-3px 0 0 0 #ffb347,3px 0 0 0 #ffb347,0 -3px 0 0 #ffb347,0 3px 0 0 #ffb347,inset 0 0 0 2px #2a1f5c,6px 6px 0 0 #05030fb0; }
+.cat-tracker > i { display:grid; place-items:center; width:32px; height:32px; background:#0b0820; box-shadow:inset 0 0 0 2px #2a1f5c; }
+.cat-tracker > i svg { width:26px; }
+.cat-tracker > span { display:grid; gap:4px; min-width:92px; }
+.cat-tracker small { color:#a9a0d6; font:500 6px Silkscreen; letter-spacing:.08em; }
+.cat-tracker b { color:#8fdcff; font:500 10px Silkscreen; text-shadow:1px 1px 0 #05030f; }
+.cat-tracker em { display:flex; align-items:end; gap:3px; height:12px; }
+.cat-tracker u { width:10px; height:4px; background:#2a1f5c; }
+.cat-tracker u:nth-child(2) { height:6px; } .cat-tracker u:nth-child(3) { height:9px; } .cat-tracker u:nth-child(4) { height:12px; }
+.cat-tracker:not([data-heat="0"]) u:nth-child(1),.cat-tracker[data-heat="2"] u:nth-child(2),.cat-tracker[data-heat="3"] u:nth-child(-n+3),.cat-tracker[data-heat="4"] u { background:#ffb347; }
+.cat-tracker[data-heat="2"] b { color:#ffe14d; }
+.cat-tracker[data-heat="3"] b { color:#ffad5e; }
+.cat-tracker[data-heat="4"] b { color:#ff8a7e; }
+.cat-tracker[data-heat="4"] > i { animation:catTrackerHop .5s steps(2) infinite; }
+@keyframes catTrackerHop { 50% { transform:translateY(-3px); } }
+.campaign-battle-cat { background:radial-gradient(ellipse at 50% 0,#b8586f 0,#4a2f72 36%,#17132f 78%); }
+.campaign-battle-cat .campaign-game-name > span { color:#ffcf7a; }
+.campaign-battle-cat .campaign-game-name > b { color:#ffb347; text-shadow:0 2px #4a1f3a; }
+.campaign-battle-cat .campaign-phase-back { border-color:#e07a3a; border-bottom-color:#7a3418; background:#241c46; color:#fff2d6; }
+.campaign-battle-cat .campaign-port-arena { border-color:#0d0b1e; outline-color:#ffb347; background-color:#17132f; box-shadow:0 0 0 3px #05030f,0 0 0 7px #e07a3a,0 24px 60px #0009,inset 0 0 0 3px #241c46; animation:none; }
+.campaign-battle-cat .campaign-port-arena canvas { box-shadow:0 0 0 3px #0d0b1e,0 0 0 5px #6a7196; }
+.campaign-battle-cat .corner-mark { border-color:#ffb347; }
+.campaign-battle-cat .campaign-battle-sidebar { border-color:#e07a3a; background:linear-gradient(160deg,#3a2560,#120e28); }
+.campaign-opponent.campaign-fuse > i { width:14px; height:18px; border-radius:1px; background:linear-gradient(#7dffcf,#7dffcf) 9px 2px/3px 3px no-repeat,linear-gradient(#d8452e,#d8452e) 3px 5px/5px 7px no-repeat,#f0b52e; box-shadow:0 0 0 2px #0d0b1e,0 0 8px #ffe14d66; }
+.campaign-opponent.campaign-fuse > span { color:#7dffcf; }
+.campaign-opponent.campaign-volt-rats > i { width:20px; height:12px; border-radius:9px 10px 4px 4px; background:radial-gradient(circle at 80% 45%,#fff 0 12%,transparent 14%),#6f7fa8; box-shadow:0 0 0 2px #0d0b1e; }
+.campaign-opponent.campaign-cat-row { border-top:1px solid #ffffff1a; background:#0a142466; }
+.campaign-opponent.campaign-cat-row > i { display:grid; place-items:center; width:24px; height:22px; border-radius:0; background:none; box-shadow:none; }
+.campaign-opponent.campaign-cat-row > i svg { width:24px; }
+.campaign-opponent.campaign-cat-row > span { color:#ffe14d; }
+.campaign-opponent.campaign-cat-row.is-free > span { color:#ff9ec4; }
+@media (prefers-reduced-motion: reduce) { .cat-tracker[data-heat="4"] > i { animation:none; } }
+
+/* ------------------------------------------------------------------ Fliperama Volt (salão) */
+.arcade-hall-screen { background:radial-gradient(ellipse at 50% 45%,#2a1450 0,#0a0618 70%); }
+.arcade-hall-frame { box-shadow:-6px 0 0 0 #ff4fa3,6px 0 0 0 #ff4fa3,0 -6px 0 0 #ff4fa3,0 6px 0 0 #ff4fa3,14px 14px 0 0 #000a,0 0 60px #ff4fa333; }
+.arcade-hall-frame > canvas { background:#0a0618; }
+.arcade-hall-title { border-color:#ff4fa3; background:#2a0d36dd; color:#ffd2f0; }
+.arcade-token-chip { display:flex; align-items:center; gap:5px; padding:6px 10px 6px 6px; background:#120c2e; box-shadow:-3px 0 0 0 #ff8f3d,3px 0 0 0 #ff8f3d,0 -3px 0 0 #ff8f3d,0 3px 0 0 #ff8f3d,inset 0 0 0 2px #2a1f5c,6px 6px 0 0 #05030fb0; }
+.arcade-token-chip svg { width:18px; height:18px; filter:drop-shadow(1px 1px 0 #05030f); }
+.arcade-token-chip b { color:#ffd8b0; font:500 10px Silkscreen; min-width:1ch; }
+.arcade-token-chip small { color:#8f86bd; font:500 6px Silkscreen; letter-spacing:.08em; }
+.hall-portrait.is-kid { background:#12304a; box-shadow:inset 0 0 0 2px #ff8f3d,inset 0 0 0 4px #05030f; }
+.hall-portrait.is-machine { background:#2a0d36; box-shadow:inset 0 0 0 2px #ff4fa3,inset 0 0 0 4px #05030f; }
+.hall-portrait svg { width:78%; animation:none; }
+.hall-dialog .arcade-continue[hidden] { display:none; }
+.arcade-hall-toast { position:absolute; z-index:6; top:12%; left:50%; transform:translateX(-50%); padding:8px 14px; background:#05030ff0; color:#fff5c4; font:500 clamp(7px,1.2vw,9px) Silkscreen; letter-spacing:.06em; white-space:nowrap; box-shadow:-3px 0 0 0 #ffe14d,3px 0 0 0 #ffe14d,0 -3px 0 0 #ffe14d,0 3px 0 0 #ffe14d,6px 6px 0 #000a; animation:stagePlayPop .2s steps(3) both; pointer-events:none; }
+.arcade-hall-toast.is-bad { transform:translateX(-50%); }
+.arcade-hall-toast[hidden] { display:none; }
+.arcade-hall-toast.is-good { color:#b8ffd0; box-shadow:-3px 0 0 0 #5dff8f,3px 0 0 0 #5dff8f,0 -3px 0 0 #5dff8f,0 3px 0 0 #5dff8f,6px 6px 0 #000a; }
+.arcade-hall-toast.is-bad { color:#ffd0da; box-shadow:-3px 0 0 0 #ff4d5e,3px 0 0 0 #ff4d5e,0 -3px 0 0 #ff4d5e,0 3px 0 0 #ff4d5e,6px 6px 0 #000a; animation:cabShake .3s steps(4) both; }
+.arcade-reward-card { box-shadow:-5px 0 0 0 #ff4fa3,5px 0 0 0 #ff4fa3,0 -5px 0 0 #ff4fa3,0 5px 0 0 #ff4fa3,inset 0 0 0 3px #2a1f5c,10px 10px 0 0 #000a; }
+
+/* ------------------------------------------------------------------ A máquina VOLT BLASTER */
+.arcade-cabinet-screen { grid-template-rows:auto 1fr; padding-bottom:0; background:radial-gradient(ellipse at 50% 30%,#3a1660 0,transparent 55%),radial-gradient(ellipse at 50% 100%,#0d2a4a 0,transparent 50%),#07040f; }
+.arcade-room-glow { position:absolute; inset:0; z-index:-1; background:repeating-linear-gradient(90deg,#ffffff05 0 1px,transparent 1px 64px),radial-gradient(circle at 50% 42%,#ff4fa322 0,transparent 40%); pointer-events:none; }
+.arcade-cabinet { --crt-w:min(calc(100vw - 150px),calc((100dvh - 330px) * 520 / 440),760px); --cab-dark:#120a26; position:relative; justify-self:center; align-self:start; display:grid; justify-items:center; margin-top:10px; filter:drop-shadow(0 30px 40px #000c); }
+.cab-marquee { position:relative; width:calc(var(--crt-w) + 112px); padding:12px 16px 10px; text-align:center; background:linear-gradient(180deg,#2a0d50 0,#5a1a7e 48%,#2a0d50 100%); box-shadow:inset 0 0 0 4px #05030f,inset 0 0 0 7px #ffe14d,inset 0 0 40px #ff4fa388,0 0 40px #ff4fa355; clip-path:polygon(0 0,100% 0,97% 100%,3% 100%); }
+.cab-marquee h1 { display:flex; align-items:center; justify-content:center; gap:12px; margin:2px 0 0; font:700 clamp(20px,3.6vw,38px)/1 Silkscreen; letter-spacing:.06em; }
+.cab-marquee h1 span:first-child { color:#e2ffff; text-shadow:0 0 6px #3ff6ff,0 0 18px #3ff6ff,3px 3px 0 #05030f; }
+.cab-marquee h1 span:last-child { color:#ffd2f0; text-shadow:0 0 6px #ff4fa3,0 0 18px #ff4fa3,3px 3px 0 #05030f; }
+.cab-marquee h1 b { color:#ffe14d; font-size:1.1em; text-shadow:0 0 10px #ffe14d,3px 3px 0 #05030f; animation:cabBolt 1.2s steps(2) infinite; }
+.cab-marquee small { display:block; margin-top:4px; color:#ffb0e0; font:500 7px Silkscreen; letter-spacing:.3em; }
+.cab-bulbs { display:flex; justify-content:space-between; padding:0 18px; }
+.cab-bulbs i { width:7px; height:7px; border-radius:50%; background:#7a4e10; box-shadow:inset -1px -1px 0 #05030f; animation:cabBulb 1.2s steps(1) infinite; animation-delay:calc(var(--i) * -.2s); }
+.cab-bulbs-bottom i { animation-delay:calc(var(--i) * .2s); }
+.cab-body { display:grid; grid-template-columns:48px auto 48px; align-items:stretch; }
+.cab-side { position:relative; background:linear-gradient(90deg,var(--cab-dark),#1c1040); box-shadow:inset 0 0 0 3px #05030f; overflow:hidden; }
+.cab-side-right { background:linear-gradient(270deg,var(--cab-dark),#1c1040); }
+.cab-side i { position:absolute; left:-30%; width:160%; height:10px; transform:rotate(-38deg); background:#ff4fa3; box-shadow:0 0 10px #ff4fa3; }
+.cab-side i:nth-child(1) { top:18%; }
+.cab-side i:nth-child(2) { top:24%; background:#3ff6ff; box-shadow:0 0 10px #3ff6ff; }
+.cab-side i:nth-child(3) { top:30%; background:#ffe14d; box-shadow:0 0 10px #ffe14d; }
+.cab-side-right i { transform:rotate(38deg); }
+.cab-bezel { position:relative; padding:10px 18px 18px; background:linear-gradient(180deg,#1a1236,#0b0820); box-shadow:inset 0 0 0 3px #05030f,inset 0 0 0 6px #2a1f5c; }
+.cab-bezel-top { display:flex; justify-content:space-between; margin:0 4px 8px; color:#8f86bd; font:500 7px Silkscreen; letter-spacing:.14em; }
+.cab-bezel-top span:nth-child(2) { color:#ffe14d; }
+.cab-crt { position:relative; width:var(--crt-w); aspect-ratio:520 / 440; overflow:hidden; border-radius:22px / 26px; background:#05030f; box-shadow:0 0 0 4px #05030f,0 0 0 8px #241a48,0 0 34px #3ff6ff44,inset 0 0 30px #000; }
+.cab-crt canvas { display:block; width:100%; height:100%; image-rendering:pixelated; filter:saturate(1.2) contrast(1.06) brightness(1.06); transform-origin:50% 50%; transition:transform .45s cubic-bezier(.2,.9,.3,1.2),filter .45s; animation:crtFlicker 4s steps(1) infinite; }
+.cab-crt.is-off canvas { transform:scale(.7,.006); filter:brightness(4) saturate(0); }
+.cab-crt i { position:absolute; inset:0; pointer-events:none; }
+.crt-scan { background:repeating-linear-gradient(180deg,#00000052 0 1px,transparent 1px 3px); mix-blend-mode:multiply; }
+.crt-mask { background:repeating-linear-gradient(90deg,#ff000010 0 1px,#00ff0010 1px 2px,#0060ff12 2px 3px); }
+.crt-glare { border-radius:inherit; background:radial-gradient(ellipse 70% 40% at 28% 12%,#ffffff1f,transparent 60%),radial-gradient(ellipse at 50% 50%,transparent 58%,#000000a8 100%); box-shadow:inset 0 0 22px 6px #000000b0; }
+.cab-panel { position:relative; display:grid; grid-template-columns:auto 1fr auto auto; align-items:center; gap:18px; width:calc(var(--crt-w) + 140px); padding:16px 34px 18px; background:linear-gradient(180deg,#3b2a6a 0,#241848 30%,#160e30 100%); box-shadow:inset 0 3px 0 #6a58a8,inset 0 0 0 3px #05030f; clip-path:polygon(2% 0,98% 0,100% 100%,0 100%); }
+.cab-stick { --dx:0; --dy:0; position:relative; width:54px; height:54px; }
+.cab-stick-base { position:absolute; inset:14px 6px 2px; border-radius:50%; background:#05030f; box-shadow:inset 0 3px 0 #2a1f5c; }
+.cab-stick-shaft { position:absolute; left:50%; bottom:14px; width:6px; height:30px; margin-left:-3px; background:linear-gradient(90deg,#8f9bb6,#e4eaf4,#66728f); transform-origin:50% 100%; transform:rotate(calc(var(--dx) * 22deg)) scaleY(calc(1 - var(--dy) * .18)); transition:transform .06s; }
+.cab-stick-shaft b { position:absolute; left:50%; top:-14px; width:22px; height:20px; margin-left:-11px; border-radius:50%; background:radial-gradient(circle at 35% 30%,#ffb0b0,#e02a3c 45%,#7a0c1c); box-shadow:0 3px 0 #05030f; }
+.cab-instructions p { margin:2px 0; color:#d8d2f0; font:500 clamp(6px,1vw,8px)/1.6 Silkscreen; letter-spacing:.06em; }
+.cab-buttons { display:flex; gap:16px; }
+.cab-button { display:grid; justify-items:center; gap:5px; }
+.cab-button b { width:34px; height:30px; border-radius:50%; background:radial-gradient(circle at 35% 30%,#fff5c4,#ffe14d 40%,#c08a1c); box-shadow:0 5px 0 #7a4e10,0 7px 0 #05030f; transition:transform .05s,box-shadow .05s; }
+.cab-button-start b { width:26px; height:22px; background:radial-gradient(circle at 35% 30%,#e2ffff,#3ff6ff 40%,#0d7f9c); box-shadow:0 4px 0 #09506e,0 6px 0 #05030f; }
+.cab-button.is-pressed b { transform:translateY(4px); box-shadow:0 1px 0 #7a4e10,0 2px 0 #05030f; filter:brightness(1.3); }
+.cab-button small { color:#8f86bd; font:500 6px Silkscreen; letter-spacing:.1em; }
+.cab-coin-door { position:relative; display:grid; grid-template-columns:auto auto; gap:4px 8px; justify-items:center; padding:8px 10px; border:0; background:linear-gradient(180deg,#8f9bb6,#47516e); box-shadow:inset 0 0 0 2px #05030f,inset 2px 2px 0 #e4eaf4,0 4px 0 #05030f; cursor:pointer; }
+.cab-coin-door:focus-visible,.cab-coin-door:hover { outline:3px solid #ffe14d; outline-offset:3px; }
+.cab-slot { display:grid; place-items:center; width:20px; height:26px; background:#2a0d0d; box-shadow:inset 0 0 0 2px #05030f; }
+.cab-slot i { width:3px; height:14px; background:#05030f; box-shadow:0 0 0 2px #ff8f3d; }
+.cab-coin-door.is-ready .cab-slot:first-child { animation:cabSlot .6s steps(2) infinite; }
+.cab-coin-door.is-inserting .cab-slot:first-child { background:#ffe14d; box-shadow:0 0 18px #ffe14d,inset 0 0 0 2px #05030f; }
+.cab-coin-door.is-denied { animation:cabShake .3s steps(4) both; }
+.cab-coin-door small { grid-column:1 / -1; color:#05030f; font:500 6px Silkscreen; letter-spacing:.14em; }
+.cab-coin-door em { position:absolute; top:-10px; right:-10px; padding:2px 5px; background:#ff8f3d; color:#05030f; font:500 7px Silkscreen; font-style:normal; box-shadow:2px 2px 0 #05030f; }
+.arcade-start-touch { pointer-events:auto; padding:10px 14px; border:0; background:#3ff6ff; color:#05030f; font:500 9px Silkscreen; box-shadow:0 4px 0 #0d7f9c,0 6px 0 #05030f; }
+@media (hover:none),(max-width:820px) {
+  .arcade-cabinet { --crt-w:min(calc(100vw - 40px),calc((100dvh - 320px) * 520 / 440)); }
+  .cab-body { grid-template-columns:10px auto 10px; }
+  .cab-side i { display:none; }
+  .cab-marquee { width:calc(var(--crt-w) + 40px); }
+  .cab-panel { width:calc(var(--crt-w) + 40px); grid-template-columns:auto auto; padding:10px 18px; }
+  .cab-instructions { display:none; }
+  .arcade-touch { display:flex; }
+}
+@keyframes cabBulb { 0%,66% { background:#ffe14d; box-shadow:0 0 8px #ffe14d,inset -1px -1px 0 #c08a1c; } 33% { background:#7a4e10; box-shadow:inset -1px -1px 0 #05030f; } }
+@keyframes cabBolt { 50% { color:#fff5c4; transform:translateY(-2px); } }
+@keyframes cabSlot { 50% { background:#ff8f3d; box-shadow:0 0 14px #ff8f3d,inset 0 0 0 2px #05030f; } }
+@keyframes cabShake { 25% { translate:-4px 0; } 50% { translate:4px 0; } 75% { translate:-2px 0; } }
+@keyframes crtFlicker { 0%,96%,100% { opacity:1; } 97% { opacity:.92; } 98% { opacity:.98; } }
+@media (prefers-reduced-motion: reduce) {
+  .cab-bulbs i,.cab-marquee h1 b,.cab-crt canvas,.cab-coin-door.is-ready .cab-slot:first-child,.cab-coin-door.is-denied,.arcade-hall-toast { animation:none; }
+  .cab-crt canvas { transition:none; }
+}
+
+/* Missão "Peixes Faiscantes": o parque de manhã, o Guarda Bento e os moradores. */
+.fisher-portrait.is-guard { background:#1f5a4a; box-shadow:inset 0 0 0 2px #7dffcf,inset 0 0 0 4px #05030f; }
+.fisher-portrait.is-villager { background:#34406e; box-shadow:inset 0 0 0 2px #8ff0ff,inset 0 0 0 4px #05030f; }
+.campaign-battle-pond { background:radial-gradient(ellipse at 50% 0,#7cc4a4 0,#2f7a6a 34%,#0f2f3c 80%); }
+.campaign-battle-pond .campaign-game-name > span { color:#7dffcf; }
+.campaign-battle-pond .campaign-game-name > b { color:#ffe14d; text-shadow:0 2px #1d5238; }
+.campaign-battle-pond .campaign-phase-back { border-color:#7d8a98; border-bottom-color:#39456c; background:#123c44; color:#fff2d6; }
+.campaign-battle-pond .campaign-port-arena { border-color:#0d0b1e; outline-color:#7dffcf; background-color:#32804d; box-shadow:0 0 0 3px #05030f,0 0 0 7px #8a5a3a,0 24px 60px #0009,inset 0 0 0 3px #1d5238; animation:none; }
+.campaign-battle-pond .campaign-port-arena canvas { box-shadow:0 0 0 3px #0d0b1e,0 0 0 5px #aab6c2; }
+.campaign-battle-pond .corner-mark { border-color:#7dffcf; }
+.campaign-battle-pond .campaign-battle-sidebar { border-color:#2f8a7a; background:linear-gradient(160deg,#1c5a58,#0b2230); }
+.campaign-opponent.campaign-pond-fish > img { width:30px; height:auto; }
+.campaign-opponent.campaign-pond-fish { grid-template-columns:30px 1fr auto; }
+.campaign-opponent.campaign-pond-fish > span { color:#ffe14d; }
+.campaign-opponent.campaign-pond-fish.is-free > span,.campaign-opponent.campaign-catfish-row.is-free > span { color:#7dffcf; }
+.campaign-opponent.campaign-catfish-row { grid-template-columns:30px 1fr auto; border-top:1px solid #ffffff1a; background:#0a142466; }
+.campaign-opponent.campaign-catfish-row > i { width:26px; height:16px; border:0; border-radius:50% 50% 40% 40%; background:#0b1424; box-shadow:0 0 0 2px #0d0b1e; }
+.campaign-opponent.campaign-catfish-row.is-known > i { background:radial-gradient(circle at 24% 34%,#ffe14d 0 13%,transparent 15%),radial-gradient(circle at 76% 34%,#ffe14d 0 13%,transparent 15%),linear-gradient(#0d0b1e,#0d0b1e) 50% 78%/60% 2px no-repeat,#5a6a94; }
+.campaign-opponent.campaign-catfish-row > i::before,.campaign-opponent.campaign-catfish-row > i::after { content:none; }
+.campaign-opponent.campaign-catfish-row > span { color:#ff9aa8; }
+
+/* Missão principal "Apagão na Usina": o técnico, a sala de máquinas e as missões trancadas no mapa. */
+.city-building-plant.is-blackout .city-neon { display:none; }
+.fisher-portrait.is-technician { background:#4a3a1c; box-shadow:inset 0 0 0 2px #ffc23d,inset 0 0 0 4px #05030f; }
+.fisher-quest-card.is-main { box-shadow:inset 0 0 0 2px #ffc23d; }
+.campaign-battle-plant { background:radial-gradient(ellipse at 50% 0,#4a3f2a 0,#1d2340 36%,#090b1c 82%); }
+.campaign-battle-plant .campaign-game-name > span { color:#ffc23d; }
+.campaign-battle-plant .campaign-game-name > b { color:#86f0ff; text-shadow:0 2px #0c4a6a; }
+.campaign-battle-plant .campaign-phase-back { border-color:#66759f; border-bottom-color:#262e4a; background:#1b2138; color:#fff2d6; }
+.campaign-battle-plant .campaign-port-arena { border-color:#0d0b1e; outline-color:#ffc23d; background-color:#1b2138; box-shadow:0 0 0 3px #05030f,0 0 0 7px #47537a,0 24px 60px #0009,inset 0 0 0 3px #262e4a; animation:none; }
+.campaign-battle-plant .campaign-port-arena canvas { box-shadow:0 0 0 3px #0d0b1e,0 0 0 5px #66759f; }
+.campaign-battle-plant .corner-mark { border-color:#ffc23d; }
+.campaign-battle-plant .campaign-battle-sidebar { border-color:#c08a1c; background:linear-gradient(160deg,#262e4a,#0d0f22); }
+.campaign-opponent.campaign-generator > i { width:20px; height:14px; border:0; border-radius:3px; background:linear-gradient(90deg,#66759f 0 5px,#8f4726 5px 15px,#66759f 15px); box-shadow:0 0 0 2px #0d0b1e,0 0 8px #e8505a99; }
+.campaign-opponent.campaign-generator > i::before,.campaign-opponent.campaign-generator > i::after,.campaign-opponent.campaign-drainer-row > i::before,.campaign-opponent.campaign-drainer-row > i::after { content:none; }
+.campaign-opponent.campaign-generator > span { color:#ff9a8e; }
+.campaign-opponent.campaign-generator.is-on > i { background:linear-gradient(90deg,#9aa9cb 0 5px,#eda562 5px 15px,#9aa9cb 15px); box-shadow:0 0 0 2px #0d0b1e,0 0 10px #86f0ff; }
+.campaign-opponent.campaign-generator.is-on > span { color:#86f0ff; }
+.campaign-opponent.campaign-generator.is-plugged { background:#e8505a33; }
+.campaign-opponent.campaign-generator.is-plugged > span { color:#ffe073; }
+.campaign-opponent.campaign-plant-robot > img { width:24px; height:auto; image-rendering:pixelated; }
+.campaign-opponent.campaign-plant-robot > span { color:#ffe073; }
+.campaign-opponent.campaign-drainer-row { border-top:1px solid #ffffff1a; background:#0a142466; }
+.campaign-opponent.campaign-drainer-row > i { width:24px; height:18px; border:0; border-radius:50% 50% 40% 40%; background:#14162c; box-shadow:0 0 0 2px #0d0b1e; }
+.campaign-opponent.campaign-drainer-row.is-known > i { background:radial-gradient(circle at 50% 45%,#0d0b1e 0 10%,#ffe073 12% 26%,#1b2138 28% 38%,transparent 40%),#b82c3c; }
+.campaign-opponent.campaign-drainer-row > span { color:#ff9a8e; }
+.city-guide-marker.is-locked { background:#6b6488; box-shadow:inset 0 0 0 2px #05030f,inset -3px -3px 0 #443e60; animation:none; }
+.city-guide-legend-item.is-locked { opacity:.62; }
+.city-guide-legend-item.is-locked > i { background:#6b6488; }
+
+/* Missão principal "Carga Clandestina": o Corvo na caixa e o armazém à noite. */
+.fisher-portrait.is-informant { background:#2c2350; box-shadow:inset 0 0 0 2px #59d8ff,inset 0 0 0 4px #05030f; }
+.campaign-battle-cargo { background:radial-gradient(ellipse at 50% 0,#23506a 0,#12283c 38%,#070d1a 82%); }
+.campaign-battle-cargo .campaign-game-name > span { color:#7cf0e0; }
+.campaign-battle-cargo .campaign-game-name > b { color:#ffd75e; text-shadow:0 2px #7e1c2e; }
+.campaign-battle-cargo .campaign-phase-back { border-color:#7a919e; border-bottom-color:#25323f; background:#17202c; color:#fff2d6; }
+.campaign-battle-cargo .campaign-port-arena { border-color:#0d0b1e; outline-color:#4fd6c0; background-color:#17202c; background-image:none; box-shadow:0 0 0 3px #05030f,0 0 0 7px #526776,0 24px 60px #0009,inset 0 0 0 3px #25323f; animation:none; }
+.campaign-battle-cargo .campaign-port-arena canvas { box-shadow:0 0 0 3px #0d0b1e,0 0 0 5px #7a919e; }
+.campaign-battle-cargo .corner-mark { border-color:#4fd6c0; }
+.campaign-battle-cargo .campaign-battle-sidebar { border-color:#2f8a86; background:linear-gradient(160deg,#25404f,#0a1220); }
+.campaign-opponent.campaign-proof > img,.campaign-opponent.campaign-cargo-robot > img { width:28px; height:auto; image-rendering:pixelated; }
+.campaign-opponent.campaign-proof > img { filter:brightness(0) opacity(.55); }
+.campaign-opponent.campaign-proof.is-free > img { filter:none; }
+.campaign-opponent.campaign-proof > span { color:#ff9a8e; }
+.campaign-opponent.campaign-proof.is-free > span { color:#7cf0e0; }
+.campaign-opponent.campaign-cargo-robot > span { color:#ffe073; }
+.campaign-opponent.campaign-crane-row { border-top:1px solid #ffffff1a; background:#0a142466; }
+.campaign-opponent.campaign-crane-row > i { width:24px; height:20px; border:0; border-radius:40% 40% 4px 4px; background:#14162c; box-shadow:0 0 0 2px #0d0b1e; }
+.campaign-opponent.campaign-crane-row.is-known > i { background:radial-gradient(circle at 28% 62%,#ffe073 0 12%,transparent 14%),radial-gradient(circle at 72% 62%,#ffe073 0 12%,transparent 14%),linear-gradient(#f0b830 0 40%,#0d0b1e 40% 48%,#7a919e 48% 78%,#95684c 78%); }
+.campaign-opponent.campaign-crane-row > i::before,.campaign-opponent.campaign-crane-row > i::after { content:none; }
+.campaign-opponent.campaign-crane-row > span { color:#ff9a8e; }

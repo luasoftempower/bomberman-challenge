@@ -23,40 +23,56 @@ function shipHotspots(partsFound) {
   }).join("");
 }
 
-export function campaignPortMarkup({ hasBackpack = false, partsFound = 0, hasCaptain = false } = {}) {
+/** Texto que o scanner mostra ao examinar o navio. */
+export function examineResultKey({ shipRepaired = false, canRepair = false } = {}) {
+  if (shipRepaired) return "campaign.examineShipRepaired";
+  return canRepair ? "campaign.examineShipReady" : "campaign.examineShipResult";
+}
+
+export function campaignPortMarkup({ hasBackpack = false, partsFound = 0, hasCaptain = false, shipRepaired = false, canRepair = false } = {}) {
   const total = 4;
-  const partsLabel = text("campaign.shipPartsCount", { found: partsFound, total });
+  const partsLabel = shipRepaired ? text("campaign.shipRepairedStatus") : text("campaign.shipPartsCount", { found: partsFound, total });
+  const shipTitle = text(shipRepaired ? "campaign.shipRepaired" : "campaign.shipwreck");
+  const shipAlt = shipRepaired ? "campaign.shipRepairedAlt" : "campaign.shipAlt";
+  const lore = shipRepaired ? "campaign.shipRepairedLore" : hasCaptain ? "campaign.shipLoreFreed" : "campaign.shipLore";
+  const captainLine = shipRepaired ? "campaign.captainRepairedLine" : "campaign.captainAtPortLine";
   const partSlots = Array.from({ length: total }, (_, index) => index < partsFound
     ? `<i class="found" ${attr("title", "campaign.partName")}>${pixelSvg(PIXEL_ICONS.coil)}<small>${index + 1}</small></i>`
     : `<i><b aria-hidden="true">?</b><small>${index + 1}</small></i>`).join("");
-  return `<main class="campaign-screen port-hub-screen arcade-port">
+  return `<main class="campaign-screen port-hub-screen arcade-port ${shipRepaired ? "is-ship-repaired" : ""}">
     <div class="campaign-stars" aria-hidden="true"></div>
     <header class="campaign-header">${brand()}<div class="campaign-header-tools">${settingsMenu()}<button class="campaign-back" id="campaign-port-back" type="button">← <span>${text("campaign.backIsland")}</span></button></div></header>
     <section class="port-hub-content">
       <div class="port-hub-heading"><span>01 · ${text("campaign.portLocation")}</span><h1>${text("campaign.harborTitle")}</h1><p>${text("campaign.harborSubtitle")}</p></div>
       <div class="port-hub-layout">
-        <div id="port-ship-scene" class="port-hub-ship-scene" ${attr("aria-label", "campaign.shipAlt")}>
+        <div id="port-ship-scene" class="port-hub-ship-scene" ${attr("aria-label", shipAlt)}>
           <div class="port-hub-water" aria-hidden="true"></div>
           <div class="port-ship-frame">
-            <img src="/raivolt-broken-ship.png" ${attr("alt", "campaign.shipAlt")} />
+            <img src="${shipRepaired ? "/raivolt-repaired-ship.png" : "/raivolt-broken-ship.png"}" ${attr("alt", shipAlt)} />
             <div class="ship-scan-grid" aria-hidden="true"></div>
             <div class="ship-scan-beam" aria-hidden="true"></div>
-            ${shipHotspots(partsFound)}
+            <div class="ship-repair-flash" aria-hidden="true"></div>
+            ${shipRepaired ? "" : shipHotspots(partsFound)}
           </div>
-          ${hasCaptain ? `<div class="port-captain" role="img" ${attr("aria-label", "campaign.captainAlt")}><p class="port-captain-bubble"><b>${text("campaign.captainName")}</b>${text("campaign.captainAtPortLine")}</p><canvas id="port-captain-canvas" width="48" height="42"></canvas></div>` : ""}
-          <span class="port-hub-marker">${pixelSvg(PIXEL_ICONS.hologram)} <b id="ship-scan-status" aria-live="polite">${text("campaign.shipwreck")}</b></span>
+          ${hasCaptain ? `<div class="port-captain" role="img" ${attr("aria-label", "campaign.captainAlt")}><p class="port-captain-bubble"><b>${text("campaign.captainName")}</b>${text(captainLine)}</p><canvas id="port-captain-canvas" width="48" height="42"></canvas></div>` : ""}
+          <span class="port-hub-marker">${pixelSvg(PIXEL_ICONS.hologram)} <b id="ship-scan-status" aria-live="polite">${shipTitle}</b></span>
         </div>
         <aside class="port-repair-panel">
           <span class="port-panel-kicker">${text("campaign.shipCondition")}</span>
-          <h2>${text("campaign.shipwreck")}</h2>
-          <p>${text(hasCaptain ? "campaign.shipLoreFreed" : "campaign.shipLore")}</p>
-          <div class="port-repair-status"><i aria-hidden="true">${pixelSvg(PIXEL_ICONS.coil)}</i><span><b>${text("campaign.repairGoal")}</b><small>${partsFound ? partsLabel : text("campaign.shipPartsMissing")}</small></span></div>
-          <div class="port-parts-list" ${attr("aria-label", "campaign.shipPartsCount", { found: partsFound, total })}>${partSlots}</div>
+          <h2>${shipTitle}</h2>
+          <p>${text(lore)}</p>
+          ${shipRepaired
+            ? `<div class="port-repair-status is-repaired"><i aria-hidden="true">${pixelSvg(PIXEL_ICONS.helm)}</i><span><b>${partsLabel}</b><small>${text("campaign.shipRepairedReady")}</small></span></div>`
+            : `<div class="port-repair-status"><i aria-hidden="true">${pixelSvg(PIXEL_ICONS.coil)}</i><span><b>${text("campaign.repairGoal")}</b><small>${partsFound ? partsLabel : text("campaign.shipPartsMissing")}</small></span></div>
+          <div class="port-parts-list" ${attr("aria-label", "campaign.shipPartsCount", { found: partsFound, total })}>${partSlots}</div>`}
           ${hasBackpack ? `<div class="port-backpack-note"><i aria-hidden="true">${pixelSvg(PIXEL_ICONS.backpack)}</i><span><b>${text("campaign.backpackName")}</b><small>${text("campaign.backpackDescription")}</small></span></div>` : ""}
+          ${shipRepaired ? `<div class="port-travel-note"><i aria-hidden="true">${pixelSvg(PIXEL_ICONS.helm)}</i><span>${text("campaign.travelHint")}</span></div>
+          <button id="campaign-travel-city" class="port-inspect-button port-travel-button" type="button"><b aria-hidden="true">⛵</b> <span>${text("campaign.travelToCity")}</span></button>` : ""}
           <button id="campaign-inspect-ship" class="port-inspect-button" type="button"><b aria-hidden="true">▶</b> <span>${text("campaign.examineShip")}</span></button>
+          ${canRepair ? `<button id="campaign-repair-ship" class="port-inspect-button port-repair-button" type="button" hidden><b aria-hidden="true">✚</b> <span>${text("campaign.repairShip")}</span></button>` : ""}
           <div id="campaign-inspect-result" class="port-inspect-result" hidden>
             <span class="port-inspect-label">${text("campaign.scanComplete")}</span>
-            <p class="visually-hidden">${text("campaign.examineShipResult")}</p>
+            <p class="visually-hidden">${text(examineResultKey({ shipRepaired, canRepair }))}</p>
             <p class="port-inspect-text" aria-hidden="true"><span id="campaign-inspect-typed"></span><i class="arcade-caret"></i></p>
           </div>
         </aside>

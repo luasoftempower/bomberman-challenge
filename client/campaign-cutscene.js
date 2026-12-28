@@ -160,6 +160,50 @@ export function backpackRevealMarkup() {
   </section>`;
 }
 
+// Fase 3: "ITEM OBTIDO" com a peça do navio e a vara de pescar, e a fala do capitão.
+export function quarryRewardMarkup({ found = 2, total = 4 } = {}) {
+  return `<section id="arcade-item-get" class="arcade-item-get arcade-item-get-quarry" role="dialog" aria-modal="true" aria-labelledby="arcade-item-title">
+    <div class="arcade-item-banner">
+      <span class="arcade-item-flash">${text("campaign.itemGet")}</span>
+      <h2 id="arcade-item-title">${pixelSvg(PIXEL_ICONS.capacitor, "arcade-item-icon")}${text("campaign.capacitorName")}</h2>
+      <h2>${pixelSvg(PIXEL_ICONS.rod, "arcade-item-icon")}${text("campaign.rodName")}</h2>
+      <small>${text("campaign.partProgress", { found, total })}</small>
+    </div>
+    <article class="arcade-dialog">
+      <div class="arcade-dialog-portrait" aria-hidden="true">${pixelSvg(PIXEL_ICONS.hologram)}</div>
+      <div class="arcade-dialog-body">
+        <span class="arcade-dialog-label">${text("campaign.captainName")}</span>
+        <p class="visually-hidden">${text("campaign.quarryCaptainMessage")}</p>
+        <p class="arcade-dialog-text" aria-hidden="true"><span id="arcade-dialog-typed"></span><i class="arcade-caret"></i></p>
+        <b class="arcade-dialog-clue">${text("campaign.quarryClue")}</b>
+      </div>
+      <button id="campaign-discovery-continue" class="arcade-continue" type="button" disabled>${text("campaign.continueFromDiscovery")} <b>▶</b></button>
+    </article>
+  </section>`;
+}
+
+// Chefe: "ITEM OBTIDO" com a hélice e o timão que subiram do mar, e a fala do capitão.
+export function krakenRewardMarkup({ found = 4, total = 4 } = {}) {
+  return `<section id="arcade-item-get" class="arcade-item-get arcade-item-get-quarry arcade-item-get-kraken" role="dialog" aria-modal="true" aria-labelledby="arcade-item-title">
+    <div class="arcade-item-banner">
+      <span class="arcade-item-flash">${text("campaign.itemGet")}</span>
+      <h2 id="arcade-item-title">${pixelSvg(PIXEL_ICONS.propeller, "arcade-item-icon")}${text("campaign.propellerName")}</h2>
+      <h2>${pixelSvg(PIXEL_ICONS.helm, "arcade-item-icon")}${text("campaign.helmName")}</h2>
+      <small>${text("campaign.partProgress", { found, total })}</small>
+    </div>
+    <article class="arcade-dialog">
+      <div class="arcade-dialog-portrait" aria-hidden="true">${pixelSvg(PIXEL_ICONS.hologram)}</div>
+      <div class="arcade-dialog-body">
+        <span class="arcade-dialog-label">${text("campaign.captainName")}</span>
+        <p class="visually-hidden">${text("campaign.krakenCaptainMessage")}</p>
+        <p class="arcade-dialog-text" aria-hidden="true"><span id="arcade-dialog-typed"></span><i class="arcade-caret"></i></p>
+        <b class="arcade-dialog-clue">${text("campaign.krakenClue")}</b>
+      </div>
+      <button id="campaign-discovery-continue" class="arcade-continue" type="button" disabled>${text("campaign.continueFromDiscovery")} <b>▶</b></button>
+    </article>
+  </section>`;
+}
+
 export function shipPartDiscoveryMarkup({ found = 1, total = 4 } = {}) {
   return `<section id="campaign-part-cutscene" class="campaign-backpack-cutscene campaign-part-cutscene" role="dialog" aria-modal="true" aria-labelledby="part-scene-title">
     <div class="backpack-scene-stars" aria-hidden="true"></div>

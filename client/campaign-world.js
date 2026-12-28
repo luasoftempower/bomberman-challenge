@@ -1,39 +1,68 @@
 import { characterFor, drawCyborg } from "./identity.js";
 import { STEP_LENGTH } from "./cyborg-walk.js";
 import { drawCaptain } from "./forest-creatures.js";
+import { mountSky } from "./day-night.js";
 import { t } from "./i18n/index.js";
 import { startIslandAmbience, stopIslandAmbience } from "./audio.js";
+import { buildingNode, canvasUrl, dayNightNode, mountDepthItems } from "./city-world.js";
+import { FOAM_FRAMES, drawIslandFoam, drawIslandGround, islandTallSprites, islandWreckHref } from "./island-art.js";
+import { ISLAND_ARRIVAL, ISLAND_BUILDINGS, ISLAND_HEIGHT, ISLAND_SPAWN, ISLAND_STAGES, ISLAND_WIDTH, KRAKEN_BUBBLES, isIslandWalkable } from "./island-map.js";
+import { TILE } from "./city-map.js";
 
-const MAP_WIDTH = 1200;
-const MAP_HEIGHT = 800;
-const PORT_APPROACH = { x: 770, y: 329 };
-const PORT_RADIUS = 58;
-const FOREST_APPROACH = { x: 630, y: 690 };
-const FOREST_RADIUS = 46;
-const ELEVATED_ROCKS = [
-  [[326, 234], [364, 222], [394, 242], [411, 270], [389, 293], [350, 287], [325, 266]],
-  [[308, 304], [333, 296], [354, 315], [347, 342], [323, 350], [306, 329]],
-  [[508, 383], [535, 372], [561, 389], [576, 415], [560, 439], [530, 432], [514, 410]],
-  [[684, 391], [713, 380], [744, 398], [760, 423], [744, 447], [711, 445], [688, 427]],
-  [[526, 543], [550, 536], [574, 552], [582, 578], [562, 596], [535, 588], [520, 566]],
-  [[369, 625], [396, 611], [423, 631], [439, 657], [418, 681], [390, 671], [371, 652]],
-];
-const PORT_NO_WALK = [[582, 82], [818, 82], [852, 132], [841, 182], [817, 222], [789, 260], [748, 286], [707, 281], [670, 260], [638, 235], [604, 211], [579, 164]];
-// Walking pace on the island, close to the arena's base speed (112 px/s) so
-// footsteps keep the same rhythm in both places.
-const WALK_SPEED = 120;
+// O mesmo passo e a mesma altura de câmera de Ampéria (city-world.js).
+const WALK_SPEED = 170;
+const VIEW_HEIGHT = 560;
 
 let activeCleanup = null;
+let artUrls = null;
 
-function insidePolygon(x, y, polygon) {
-  let inside = false;
-  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
-    const [xi, yi] = polygon[i];
-    const [xj, yj] = polygon[j];
-    const crosses = yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi;
-    if (crosses) inside = !inside;
+/** O chão (dia e noite) e os quadros da espuma, desenhados uma vez e reaproveitados. */
+function islandArtUrls() {
+  if (!artUrls) {
+    const ground = drawIslandGround();
+    artUrls = Promise.all([ground.day, ground.night, ...drawIslandFoam()].map(canvasUrl)).then(([day, night, ...foam]) => ({ day, night, foam }));
   }
-  return inside;
+  return artUrls;
+}
+
+function mountIslandArt(root) {
+  islandArtUrls().then(({ day, night, foam }) => {
+    root.querySelector("#island-ground")?.setAttribute("href", day);
+    root.querySelector("#island-ground-night")?.setAttribute("href", night);
+    for (let i = 0; i < FOAM_FRAMES; i += 1) root.querySelector(`#island-foam-${i}`)?.setAttribute("href", foam[i]);
+  });
+  const wreck = root.querySelector("#island-wreck");
+  if (wreck) islandWreckHref().then((href) => wreck.setAttribute("href", href));
+  return mountDepthItems(root.querySelector("#island-back"), root.querySelector("#island-front"), [
+    ...ISLAND_BUILDINGS.map((building) => ({ node: buildingNode(building), baseY: building.bottom * TILE })),
+    ...islandTallSprites().map((sprite) => ({ node: dayNightNode(sprite, sprite, `city-prop city-prop-${sprite.kind}`), baseY: sprite.baseY })),
+  ]);
+}
+
+// Vara de pescar na mão do personagem (canvas de 40×56 do andarilho).
+export function drawHeldRod(context, direction, time) {
+  const side = direction === "left" ? -1 : 1;
+  const handX = direction === "up" ? 28 : direction === "down" ? 29 : 20 + side * 8;
+  const handY = 36;
+  const sway = Math.round(Math.sin(time / 300));
+  const tipX = handX + side * 9, tipY = 8 + sway;
+  context.save();
+  context.lineCap = "square";
+  context.strokeStyle = "#0a0716";
+  context.lineWidth = 3;
+  context.beginPath(); context.moveTo(handX, handY); context.lineTo(tipX, tipY); context.stroke();
+  context.strokeStyle = "#a8703a";
+  context.lineWidth = 1.4;
+  context.beginPath(); context.moveTo(handX, handY); context.lineTo(tipX, tipY); context.stroke();
+  // Molinete e linha com a boia.
+  context.fillStyle = "#c8d0d8";
+  context.fillRect(handX - 2 + side, handY - 6, 3, 3);
+  context.strokeStyle = "rgba(220,240,255,.75)";
+  context.lineWidth = 1;
+  context.beginPath(); context.moveTo(tipX, tipY); context.lineTo(tipX + side * 2, tipY + 12 + sway); context.stroke();
+  context.fillStyle = "#ff4f6d";
+  context.fillRect(tipX + side * 2 - 1, tipY + 12 + sway, 3, 3);
+  context.restore();
 }
 
 export function unmountCampaignWorld() {
@@ -42,13 +71,15 @@ export function unmountCampaignWorld() {
   stopIslandAmbience();
 }
 
-export function mountCampaignWorld(root, onStart = () => {}, { portCleared = false, forestCleared = false, onPortInteract = () => {} } = {}) {
+export function mountCampaignWorld(root, onStart = () => {}, { portCleared = false, forestCleared = false, quarryCleared = false, krakenCleared = false, shipRepaired = false, spawnAtPort = false, heldItem = () => "", onHotbarKey = () => {}, onPortInteract = () => {} } = {}) {
   unmountCampaignWorld();
   const map = root.querySelector(".atlas-map");
   const walker = root.querySelector("#campaign-walker");
   const canvas = root.querySelector("#campaign-walker-canvas");
   const port = root.querySelector("#port-stage-node");
   const forest = root.querySelector("#forest-stage-node");
+  const quarry = root.querySelector("#rocks-stage-node");
+  const bubbles = root.querySelector("#kraken-bubbles");
   const portState = root.querySelector("#port-stage-state");
   const forestState = root.querySelector("#forest-stage-state");
   const arrivalNotice = root.querySelector("#world-arrival");
@@ -62,15 +93,17 @@ export function mountCampaignWorld(root, onStart = () => {}, { portCleared = fal
   if (!map || !walker || !canvas || !context || !port || !forest) return;
 
   startIslandAmbience();
+  const sortSprites = mountIslandArt(root);
+  const updateSky = mountSky(root);
+  const lights = root.querySelectorAll(".atlas-lights");
 
   context.imageSmoothingEnabled = false;
-  const seaFrames = [...root.querySelectorAll(".atlas-sea-frame")];
-  let walkerPosition = { x: 600, y: 410 };
+  // Quem chega de navio desembarca no cais; senão, começa no meio da ilha.
+  const walkerPosition = { ...(spawnAtPort ? ISLAND_ARRIVAL : ISLAND_SPAWN) };
   let camera = null;
   const pressedKeys = new Set();
   const heldPointers = new Map();
   const controller = new AbortController();
-  let mask = null;
   let lastTime = 0;
   let frame = 0;
   let direction = "down";
@@ -81,59 +114,6 @@ export function mountCampaignWorld(root, onStart = () => {}, { portCleared = fal
     ["ArrowUp", "up"], ["KeyW", "up"], ["ArrowDown", "down"], ["KeyS", "down"],
     ["ArrowLeft", "left"], ["KeyA", "left"], ["ArrowRight", "right"], ["KeyD", "right"],
   ]);
-
-  const islandImage = new Image();
-  islandImage.onload = () => {
-    const maskCanvas = document.createElement("canvas");
-    maskCanvas.width = MAP_WIDTH;
-    maskCanvas.height = MAP_HEIGHT;
-    const maskContext = maskCanvas.getContext("2d", { willReadFrequently: true });
-    if (!maskContext) return;
-    maskContext.drawImage(islandImage, 0, 0, MAP_WIDTH, MAP_HEIGHT);
-    mask = maskContext.getImageData(0, 0, MAP_WIDTH, MAP_HEIGHT).data;
-    walkerPosition = findCentralSpawn();
-  };
-  islandImage.src = "/raivolt-electric-island.png";
-
-  const isWalkable = (x, y) => {
-    if (!mask) return false;
-    const footSamples = [[0, 0], [-14, 0], [14, 0], [-10, 7], [10, 7], [0, 12]];
-    return footSamples.every(([offsetX, offsetY]) => {
-      const sampleX = Math.round(x + offsetX);
-      const sampleY = Math.round(y + offsetY);
-      if (sampleX < 0 || sampleX >= MAP_WIDTH || sampleY < 0 || sampleY >= MAP_HEIGHT) return false;
-      const colorIndex = (sampleY * MAP_WIDTH + sampleX) * 4;
-      if (mask[colorIndex + 3] < 210) return false;
-      let lightWaterPixels = 0;
-      for (let yOffset = -3; yOffset <= 3; yOffset++) {
-        for (let xOffset = -3; xOffset <= 3; xOffset++) {
-          const nearbyX = sampleX + xOffset;
-          const nearbyY = sampleY + yOffset;
-          if (nearbyX < 0 || nearbyX >= MAP_WIDTH || nearbyY < 0 || nearbyY >= MAP_HEIGHT) continue;
-          const nearbyIndex = (nearbyY * MAP_WIDTH + nearbyX) * 4;
-          const red = mask[nearbyIndex];
-          const green = mask[nearbyIndex + 1];
-          const blue = mask[nearbyIndex + 2];
-          if (mask[nearbyIndex + 3] > 210 && red < 110 && green > 145 && blue > 175 && green - red > 50) lightWaterPixels++;
-        }
-      }
-      if (lightWaterPixels >= 7) return false;
-      return !insidePolygon(sampleX, sampleY, PORT_NO_WALK)
-        && !ELEVATED_ROCKS.some((rock) => insidePolygon(sampleX, sampleY, rock));
-    });
-  };
-
-  const findCentralSpawn = () => {
-    const center = { x: 600, y: 410 };
-    for (let radius = 0; radius <= 240; radius += 8) {
-      for (let degrees = 0; degrees < 360; degrees += 10) {
-        const angle = degrees * Math.PI / 180;
-        const candidate = { x: center.x + Math.cos(angle) * radius, y: center.y + Math.sin(angle) * radius };
-        if (isWalkable(candidate.x, candidate.y)) return candidate;
-      }
-    }
-    return center;
-  };
 
   const getMovement = () => {
     const held = new Set([...pressedKeys, ...heldPointers.values()]);
@@ -149,25 +129,40 @@ export function mountCampaignWorld(root, onStart = () => {}, { portCleared = fal
 
   const drawWalker = (moving, time) => {
     context.clearRect(0, 0, canvas.width, canvas.height);
+    const holdingRod = heldItem() === "rod";
+    // De costas, a vara fica atrás do corpo; nos outros lados, na frente.
+    if (holdingRod && direction === "up") drawHeldRod(context, direction, time);
     drawCyborg(context, 20, 34, characterFor(0), {
       direction,
       frame: moving ? frame : Math.floor(time / 240),
       moving,
       mood: "idle",
     });
+    if (holdingRod && direction !== "up") drawHeldRod(context, direction, time);
     walker.setAttribute("x", String(walkerPosition.x - 20));
     walker.setAttribute("y", String(walkerPosition.y - 54));
   };
 
   let selectedStage = null;
+  let selectionKey = null;
+  let stageNodes = new Map();
   const updatePhaseSelection = () => {
     const candidates = [
-      { id: "port", node: port, state: portState, point: PORT_APPROACH, radius: PORT_RADIUS,
-        label: portCleared ? "campaign.shipAtPort" : "campaign.stageSelected",
+      { id: "port", node: port, state: portState, ...ISLAND_STAGES.port,
+        label: !portCleared ? "campaign.stageSelected" : shipRepaired ? "campaign.shipRepairedAtPort" : "campaign.shipAtPort",
         button: portCleared ? "campaign.interactShip" : "campaign.enterStage" },
       // Com o capitão resgatado, o bosque fica concluído e não pode mais ser jogado.
-      ...(portCleared && !forestCleared ? [{ id: "forest", node: forest, state: forestState, point: FOREST_APPROACH, radius: FOREST_RADIUS, label: "campaign.forestSelected", button: "campaign.enterForest" }] : []),
+      ...(portCleared && !forestCleared ? [{ id: "forest", node: forest, state: forestState, ...ISLAND_STAGES.forest, label: "campaign.forestSelected", button: "campaign.enterForest" }] : []),
+      // A pedreira abre depois do bosque e, concluída, não pode mais ser jogada.
+      ...(forestCleared && !quarryCleared && quarry ? [{ id: "quarry", node: quarry, state: null, ...ISLAND_STAGES.quarry, label: "campaign.quarrySelected", button: "campaign.enterQuarry" }] : []),
+      // As bolhas aparecem depois da pedreira; só dá para pescar com a vara na mão.
+      ...(quarryCleared && !krakenCleared && bubbles ? [{
+        id: "kraken", node: bubbles, state: null, ...ISLAND_STAGES.kraken,
+        label: heldItem() === "rod" ? "campaign.fishSelected" : "campaign.fishNeedRod",
+        button: heldItem() === "rod" ? "campaign.fishAction" : null,
+      }] : []),
     ];
+    stageNodes = new Map(candidates.map((candidate) => [candidate.id, candidate.node]));
     const selected = candidates.find(({ id, point, radius }) => {
       const dx = walkerPosition.x - point.x;
       const dy = walkerPosition.y - point.y;
@@ -175,9 +170,12 @@ export function mountCampaignWorld(root, onStart = () => {}, { portCleared = fal
       return dx * dx + dy * dy <= activeRadius * activeRadius;
     }) || null;
     const nextId = selected?.id || null;
-    if (selectedStage === nextId) return;
+    // Trocar o item da mão perto das bolhas também muda o aviso.
+    const nextKey = selected ? `${selected.id}:${selected.button}` : null;
+    if (selectionKey === nextKey) return;
+    selectionKey = nextKey;
     selectedStage = nextId;
-    phaseSelected = Boolean(selected);
+    phaseSelected = Boolean(selected?.button);
     for (const candidate of candidates) {
       const active = candidate.id === selectedStage;
       candidate.node.classList.toggle("is-selected", active);
@@ -186,23 +184,28 @@ export function mountCampaignWorld(root, onStart = () => {}, { portCleared = fal
     const arrivalLabel = root.querySelector("#world-arrival-title");
     const arrivalButton = root.querySelector("#enter-port-stage");
     if (arrivalLabel && selected) arrivalLabel.textContent = t(selected.label);
-    if (arrivalButton && selected) arrivalButton.textContent = t(selected.button);
+    if (arrivalButton && selected?.button) arrivalButton.textContent = t(selected.button);
     if (arrivalNotice) arrivalNotice.hidden = !selected;
     if (walkHelp) walkHelp.hidden = Boolean(selected);
-    if (playPrompt) playPrompt.hidden = !selected;
+    if (playPrompt) playPrompt.hidden = !selected?.button;
   };
 
   // Mantém o botão de jogar logo abaixo do marcador da fase selecionada,
   // acompanhando a câmera do mapa.
   const PROMPT_OFFSET_Y = 60; // abaixo do emblema e da placa com o nome
+  const promptOffset = () => (selectedStage === "kraken" ? 30 : PROMPT_OFFSET_Y);
   const positionPlayPrompt = () => {
     if (!playPrompt || !atlas || !selectedStage) return;
-    const node = selectedStage === "port" ? port : forest;
+    const node = stageNodes.get(selectedStage);
+    if (!node) return;
     const ctm = node.getScreenCTM();
     if (!ctm) return;
     const atlasRect = atlas.getBoundingClientRect();
-    const screenX = ctm.e - atlasRect.left;
-    const screenY = ctm.f + PROMPT_OFFSET_Y * ctm.d - atlasRect.top;
+    // As bolhas não têm emblema: o botão fica logo abaixo delas.
+    const anchorX = selectedStage === "kraken" ? KRAKEN_BUBBLES.x : 0;
+    const anchorY = selectedStage === "kraken" ? KRAKEN_BUBBLES.y : 0;
+    const screenX = ctm.a * anchorX + ctm.e - atlasRect.left;
+    const screenY = ctm.d * (anchorY + promptOffset()) + ctm.f - atlasRect.top;
     playPrompt.style.left = `${screenX.toFixed(1)}px`;
     playPrompt.style.top = `${screenY.toFixed(1)}px`;
   };
@@ -217,6 +220,7 @@ export function mountCampaignWorld(root, onStart = () => {}, { portCleared = fal
   const tick = (time) => {
     const delta = lastTime ? Math.min((time - lastTime) / 1000, 0.05) : 0;
     lastTime = time;
+    updateSky();
     const movement = getMovement();
     let walked = 0;
     if (movement.moving) {
@@ -224,43 +228,46 @@ export function mountCampaignWorld(root, onStart = () => {}, { portCleared = fal
       const startX = walkerPosition.x, startY = walkerPosition.y;
       const nextX = walkerPosition.x + movement.dx * speed;
       const nextY = walkerPosition.y + movement.dy * speed;
-      if (isWalkable(nextX, walkerPosition.y)) walkerPosition.x = nextX;
-      if (isWalkable(walkerPosition.x, nextY)) walkerPosition.y = nextY;
+      if (isIslandWalkable(nextX, walkerPosition.y)) walkerPosition.x = nextX;
+      if (isIslandWalkable(walkerPosition.x, nextY)) walkerPosition.y = nextY;
       walked = Math.hypot(walkerPosition.x - startX, walkerPosition.y - startY);
       // Drive the gait by distance, not time: one step (4 walk frames) every
       // STEP_LENGTH map pixels, so feet keep pace with the ground.
       frame += (walked / STEP_LENGTH) * 4;
     }
     drawWalker(movement.moving && walked > 0, time);
+    sortSprites(walkerPosition.y);
     if (captainContext) {
       // Capitão parado no porto; acena quando o personagem chega perto dele.
       captainContext.clearRect(0, 0, captainCanvas.width, captainCanvas.height);
       drawCaptain(captainContext, 24, 40, time / 1000, { waving: selectedStage === "port" });
     }
     const mapRect = map.getBoundingClientRect();
-    const viewHeight = 520;
-    const viewWidth = viewHeight * (mapRect.width / Math.max(mapRect.height, 1));
-    const targetX = Math.max(0, Math.min(MAP_WIDTH - viewWidth, walkerPosition.x - viewWidth / 2));
-    const targetY = Math.max(0, Math.min(MAP_HEIGHT - viewHeight, walkerPosition.y - viewHeight / 2));
+    const viewHeight = VIEW_HEIGHT;
+    const viewWidth = Math.min(ISLAND_WIDTH, viewHeight * (mapRect.width / Math.max(mapRect.height, 1)));
+    const targetX = Math.max(0, Math.min(ISLAND_WIDTH - viewWidth, walkerPosition.x - viewWidth / 2));
+    const targetY = Math.max(0, Math.min(ISLAND_HEIGHT - viewHeight, walkerPosition.y - viewHeight / 2));
     if (!camera) camera = { x: targetX, y: targetY };
     else {
       const follow = 1 - Math.exp(-delta * 6);
       camera.x += (targetX - camera.x) * follow;
       camera.y += (targetY - camera.y) * follow;
     }
-    map.setAttribute("viewBox", `${camera.x.toFixed(2)} ${camera.y.toFixed(2)} ${viewWidth.toFixed(2)} ${viewHeight}`);
-    const scale = mapRect.height / viewHeight;
-    const seaTileSize = 60 * scale;
-    for (const seaFrame of seaFrames) {
-      seaFrame.style.backgroundSize = `${seaTileSize}px ${seaTileSize}px`;
-      seaFrame.style.backgroundPosition = `${-camera.x * scale}px ${-camera.y * scale}px`;
-    }
+    const viewBox = `${camera.x.toFixed(2)} ${camera.y.toFixed(2)} ${viewWidth.toFixed(2)} ${viewHeight}`;
+    map.setAttribute("viewBox", viewBox);
+    lights.forEach((layer) => layer.setAttribute("viewBox", viewBox));
     updatePhaseSelection();
     positionPlayPrompt();
     animationId = requestAnimationFrame(tick);
   };
 
   const onKeyDown = (event) => {
+    // Teclas 1–9 escolhem o item da barra rápida.
+    const digit = /^Digit([1-9])$/.exec(event.code);
+    if (digit && !event.target.closest("input,textarea,select,[contenteditable='true']")) {
+      onHotbarKey(Number(digit[1]) - 1);
+      return;
+    }
     if (event.code === "Enter" && phaseSelected) {
       event.preventDefault();
       startSelectedStage();

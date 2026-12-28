@@ -20,6 +20,7 @@ const BADGE = [
 const GLYPHS = {
   1: ["..x..", ".xx..", "..x..", "..x..", "..x..", "..x..", ".xxx."],
   2: [".xxx.", "x...x", "....x", "...x.", "..x..", ".x...", "xxxxx"],
+  3: ["xxxx.", "....x", "....x", ".xxx.", "....x", "....x", "xxxx."],
   lock: [".xxx.", "x...x", "x...x", "xxxxx", "xx.xx", "xx.xx", "xxxxx"],
   check: [".....", "....x", "...xx", "x.xx.", "xxx..", ".x...", "....."],
   anchor: ["..x..", ".xxx.", "..x..", "..x..", "x.x.x", "xx.xx", ".xxx."],
@@ -29,6 +30,7 @@ const ARROW = ["xxxxxxx", ".xxxxx.", "..xxx..", "...x..."];
 
 const THEMES = {
   port: { F: "#4ff3ff", L: "#123a5c", h: "#2c6a8f", s: "#0b2740", glyph: "#ffe14d" },
+  rocks: { F: "#ffe14d", L: "#2a2f57", h: "#45508e", s: "#141530", glyph: "#4ff3ff" },
   forest: { F: "#7dff9a", L: "#124a32", h: "#2a7a52", s: "#0a2f20", glyph: "#ffe14d" },
   locked: { F: "#6b6f8a", L: "#24253a", h: "#34364f", s: "#191a2a", glyph: "#a3a6c4" },
   cleared: { F: "#ffe14d", L: "#5a3d0e", h: "#87601c", s: "#3a2708", glyph: "#ffffff" },

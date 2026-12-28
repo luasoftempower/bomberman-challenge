@@ -524,7 +524,7 @@ function applyBlastDamage(state) {
   reviveFromBlast(state, killedPlayers, hitOwnersByVictim);
 }
 
-function applyPowerup(state, player, type) {
+export function applyPowerup(state, player, type) {
   if (type === "fire") {
     const { width, height } = gridDimensions(state.grid);
     player.fireRange = Math.min(Math.floor(Math.min(width, height) / 3), player.fireRange + 1);

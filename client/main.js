@@ -1,9 +1,24 @@
 import { characterFor } from "./identity.js";
 import { PIXEL_ICONS, pixelSvg } from "./components/pixel-icons.js";
 import { mountCampaignWorld, unmountCampaignWorld } from "./campaign-world.js";
+import { mountCityWorld, unmountCityWorld } from "./city-world.js";
+import { skipToNight, startDayClock } from "./day-clock.js";
+import { playVoyageCutscene } from "./voyage-cutscene.js";
 import { startCampaignBattle } from "./campaign-battle.js";
-import { getCampaignProgress, resetCampaignProgress, shipPartsFound } from "./campaign-progress.js";
-import { campaignPortMarkup } from "./components/campaign-port.js";
+import { ABILITY_SLOT_START, acceptCatQuest, canRepairShip, travelTo, getCampaignProgress, hasNewItems, HOTBAR_SIZE, repairShip, HOTBAR_START, inventoryLayout, isAbilityKind, markItemsSeen, resetCampaignProgress, restartFromCityArrival, saveInventoryLayout, selectHotbarSlot, shipPartsFound } from "./campaign-progress.js";
+import { labMarkup, mountLab } from "./lab-interior.js";
+import { arcadeHallMarkup, mountArcadeHall } from "./arcade-hall.js";
+import { openArcadeCabinet } from "./arcade-cabinet.js";
+import { openCityGuide } from "./city-guide.js";
+import { openCityShop } from "./city-shop.js";
+import { openFisherTalk } from "./city-fisher.js";
+import { isCatLost, openCatLadyTalk } from "./city-cat.js";
+import { PLANT_QUEST, openTechnicianTalk } from "./city-plant.js";
+import { CARGO_QUEST, openInformantTalk } from "./city-smuggler.js";
+import { isQuestUnlocked } from "./city-guide-data.js";
+import { openGuardTalk, openVillagerTalk } from "./city-pond.js";
+import { playKrakenIntroCutscene } from "./kraken-cutscene.js";
+import { campaignPortMarkup, examineResultKey } from "./components/campaign-port.js";
 import { drawCaptain } from "./forest-creatures.js";
 import { mountMapStudio, closeMapEditor, showMapError } from './components/map-picker.js';
 // ============================================================
@@ -17,7 +32,7 @@ import "./settings-menu.css";
 import { activePowers, powerLegendMarkup, powerListMarkup } from "./components/power-legend.js";
 import { brand } from "./components/brand.js";
 import { landingMarkup, createRoomButtonContent } from "./components/landing.js";
-import { campaignMarkup } from "./components/campaign.js";
+import { campaignMarkup, INVENTORY_ITEMS, inventorySlotContent } from "./components/campaign.js";
 import { compactPowerupLegendMarkup, initializeGameplayGuide, paintPowerupIcons } from "./components/gameplay-guide.js";
 import { initializeMenuIntro } from "./components/menu-intro.js";
 import { REPLAY_INTRO_EVENT, settingsMenu, initializeSettingsMenu } from "./settings-menu.js";
@@ -34,10 +49,12 @@ import {
   playDrawSound,
   playLuaSoftSound,
   playMatchCountdown,
+  playPickupSound,
   playWinSound,
   setMenuMusicActive,
   setWalkingSoundActive,
   startBattleTheme,
+  startCityAmbience,
   stopMatchAudio,
 } from "./audio.js";
 
@@ -546,16 +563,51 @@ function renderLanding({ forceIntro = false } = {}) {
   });
 }
 
-function renderCampaign({ inside = location.hash === "#world" || location.hash === "#port" || location.hash === "#harbor" } = {}) {
-  if (location.hash === "#harbor") {
+/** Desmonta o mapa da ilha e o da cidade (só um fica montado por vez). */
+function unmountWorlds() {
+  unmountCampaignWorld();
+  unmountCityWorld();
+}
+
+/**
+ * Viagem de navio entre a ilha e Ampéria: toca a cutscene e abre o mapa do destino.
+ * Na chegada à cidade aparece o letreiro com o nome; na ilha, o personagem desembarca no porto.
+ */
+function startVoyage(to) {
+  if (!travelTo(to)) return;
+  unmountWorlds();
+  stopCampaignBattle?.();
+  const stopScene = playVoyageCutscene(root, to, () => {
+    stopCampaignBattle = null;
+    history.pushState({}, "", to === "city" ? "/campaign#city" : "/campaign#world");
+    renderCampaign({ inside: true, arriving: true });
+  });
+  stopCampaignBattle = stopScene;
+}
+
+function renderCampaign({ inside = ["#world", "#port", "#harbor", "#city", "#lab", "#pier", "#cat", "#pond", "#plant", "#cargo", "#arcade"].includes(location.hash), arriving = false, spawnAt = null } = {}) {
+  // O porto só existe na ilha: quem está no continente volta para a cidade.
+  if (location.hash === "#harbor" && getCampaignProgress().location !== "city") {
     renderCampaignPort();
     return;
   }
-  unmountCampaignWorld();
+  // O laboratório fica em Ampéria.
+  if (location.hash === "#lab" && getCampaignProgress().location === "city") {
+    renderLab();
+    return;
+  }
+  // O Fliperama Volt também (a máquina, ao recarregar a página, volta para o salão).
+  if (["#arcade", "#cabinet"].includes(location.hash) && getCampaignProgress().location === "city") {
+    renderArcadeHall();
+    return;
+  }
+  unmountWorlds();
   stopCampaignBattle?.();
   stopCampaignBattle = null;
   closeMapEditor();
-  setMenuMusicActive(true);
+  // Dentro de Ampéria toca a música calma da cidade com o ambiente de rua (no lugar do tema do menu).
+  if (inside && getCampaignProgress().location === "city") startCityAmbience();
+  else setMenuMusicActive(true);
   stopVictory();
   stopMenuMascot();
   clearRoomTransition();
@@ -563,7 +615,38 @@ function renderCampaign({ inside = location.hash === "#world" || location.hash =
   player = null;
   const progress = getCampaignProgress();
   const hasBackpack = progress.inventory.includes("captains-backpack");
-  root.innerHTML = campaignMarkup({ inside, portCleared: progress.portCleared, forestCleared: progress.forestCleared, hasBackpack, partsFound: shipPartsFound(progress) });
+  const layout = inventoryLayout(progress);
+  let selectedHotbar = progress.selectedHotbar;
+  const region = progress.location === "city" ? "city" : "island";
+  root.innerHTML = campaignMarkup({ inside, region, arriving, progress, portCleared: progress.portCleared, forestCleared: progress.forestCleared, quarryCleared: progress.quarryCleared, krakenCleared: progress.krakenCleared, shipRepaired: progress.shipRepaired, layout, selectedHotbar, hasBackpack, partsFound: shipPartsFound(progress) });
+  // Item na mão do personagem: o da casa selecionada da barra rápida.
+  const heldItem = () => layout[HOTBAR_START + selectedHotbar] || "";
+  const hotbarHud = root.querySelector("#campaign-hotbar");
+  const refreshHotbarHud = () => {
+    if (!hotbarHud) return;
+    hotbarHud.querySelectorAll("[data-hotbar-slot]").forEach((slot) => {
+      const index = Number(slot.dataset.hotbarSlot);
+      const kind = layout[HOTBAR_START + index];
+      slot.classList.toggle("is-filled", Boolean(kind));
+      slot.setAttribute("aria-pressed", String(index === selectedHotbar));
+      slot.setAttribute("aria-label", kind ? t(INVENTORY_ITEMS[kind].title) : t("campaign.emptySlot", { slot: HOTBAR_START + index + 1 }));
+      slot.innerHTML = `${kind ? pixelSvg(INVENTORY_ITEMS[kind].icon) : ""}<small aria-hidden="true">${index + 1}</small>`;
+    });
+    const held = heldItem();
+    hotbarHud.querySelector("#campaign-hotbar-held").textContent = held ? t(INVENTORY_ITEMS[held].title) : t("campaign.hotbarEmptyHand");
+    hotbarHud.classList.remove("is-switching");
+    void hotbarHud.offsetWidth;
+    hotbarHud.classList.add("is-switching");
+  };
+  const selectHotbar = (index) => {
+    if (index < 0 || index >= HOTBAR_SIZE) return;
+    selectedHotbar = index;
+    selectHotbarSlot(index);
+    refreshHotbarHud();
+  };
+  hotbarHud?.querySelectorAll("[data-hotbar-slot]").forEach((slot) => {
+    slot.addEventListener("click", () => selectHotbar(Number(slot.dataset.hotbarSlot)));
+  });
   root.querySelector("#campaign-back").addEventListener("click", () => {
     if (inside) {
       history.pushState({}, "", "/campaign");
@@ -592,6 +675,8 @@ function renderCampaign({ inside = location.hash === "#world" || location.hash =
   const inventoryClose = root.querySelector("#campaign-inventory-close");
   if (inventoryToggle && inventoryOverlay && inventoryClose) {
     let escapeHandler;
+    // A bolinha piscando só aparece enquanto há item que o jogador ainda não viu.
+    inventoryToggle.classList.toggle("has-new-item", hasNewItems(progress));
     const closeInventory = () => {
       inventoryOverlay.hidden = true;
       inventoryToggle.setAttribute("aria-expanded", "false");
@@ -603,6 +688,8 @@ function renderCampaign({ inside = location.hash === "#world" || location.hash =
       inventoryOverlay.hidden = !opening;
       inventoryToggle.setAttribute("aria-expanded", String(opening));
       if (opening) {
+        markItemsSeen();
+        inventoryToggle.classList.remove("has-new-item");
         escapeHandler = (event) => { if (event.key === "Escape") closeInventory(); };
         window.addEventListener("keydown", escapeHandler);
         inventoryClose.focus();
@@ -617,11 +704,8 @@ function renderCampaign({ inside = location.hash === "#world" || location.hash =
     const slots = [...inventoryOverlay.querySelectorAll("[data-inventory-slot]")];
     let heldSlot = null;
     let dragJustFinished = false;
-    const loreItems = {
-      diary: { icon: pixelSvg(PIXEL_ICONS.diary), title: "campaign.diaryTitle", copy: "campaign.diaryText" },
-      hologram: { icon: pixelSvg(PIXEL_ICONS.hologram), title: "campaign.deviceTitle", copy: "campaign.captainMessage" },
-      coil: { icon: pixelSvg(PIXEL_ICONS.coil), title: "campaign.partName", copy: "campaign.partDescription" },
-    };
+    const loreItems = INVENTORY_ITEMS;
+    const abilityNote = root.querySelector("#inventory-ability-note");
     const showLore = (kind) => {
       const item = loreItems[kind];
       if (!item) return;
@@ -629,25 +713,26 @@ function renderCampaign({ inside = location.hash === "#world" || location.hash =
       loreLabel.textContent = t(item.title);
       loreCopy.textContent = t(item.copy);
     };
+    // As casas de habilidade só aceitam habilidades (e nada sai delas trocando por um item comum).
+    const fitsSlot = (kind, slot) => !kind || Number(slot.dataset.inventorySlot) < ABILITY_SLOT_START || isAbilityKind(kind);
     const setSlotItem = (slot, kind) => {
       const slotNumber = Number(slot.dataset.inventorySlot);
-      const hotbar = slotNumber >= 27;
       slot.classList.toggle("minecraft-slot-filled", Boolean(kind));
       slot.classList.toggle("inventory-lore-item", Boolean(kind));
       slot.classList.remove("inventory-item-held");
+      slot.innerHTML = inventorySlotContent(kind, slotNumber);
+      layout[slotNumber] = kind || "";
       if (kind) {
         const itemKey = loreItems[kind].title;
         slot.dataset.inventoryLore = kind;
         slot.setAttribute("aria-label", t(itemKey));
         slot.title = t(itemKey);
         slot.draggable = true;
-        slot.innerHTML = `${loreItems[kind].icon}${hotbar ? `<small class="minecraft-slot-number" aria-hidden="true">${slotNumber - 26}</small>` : ""}`;
       } else {
         delete slot.dataset.inventoryLore;
         slot.setAttribute("aria-label", t("campaign.emptySlot", { slot: slotNumber + 1 }));
         slot.removeAttribute("title");
         slot.draggable = false;
-        slot.innerHTML = hotbar ? `<small class="minecraft-slot-number" aria-hidden="true">${slotNumber - 26}</small>` : "";
       }
     };
     const moveItem = (from, to) => {
@@ -655,10 +740,28 @@ function renderCampaign({ inside = location.hash === "#world" || location.hash =
       const sourceKind = from.dataset.inventoryLore || "";
       const destinationKind = to.dataset.inventoryLore || "";
       if (!sourceKind) return;
+      if (!fitsSlot(sourceKind, to) || !fitsSlot(destinationKind, from)) {
+        if (abilityNote) {
+          abilityNote.textContent = t("campaign.abilitySlotsOnly");
+          abilityNote.classList.remove("is-warning");
+          void abilityNote.offsetWidth;
+          abilityNote.classList.add("is-warning");
+        }
+        from.classList.remove("inventory-item-held");
+        heldSlot = null;
+        return;
+      }
       setSlotItem(from, destinationKind);
       setSlotItem(to, sourceKind);
       heldSlot = null;
       showLore(sourceKind);
+      // Guarda as posições e atualiza a barra rápida da tela.
+      saveInventoryLayout(layout);
+      if (abilityNote && [from, to].some((slot) => Number(slot.dataset.inventorySlot) >= ABILITY_SLOT_START)) {
+        abilityNote.classList.remove("is-warning");
+        abilityNote.textContent = t("campaign.abilityEquipped", { count: layout.slice(ABILITY_SLOT_START).filter(Boolean).length });
+      }
+      refreshHotbarHud();
     };
     slots.forEach((slot) => {
       slot.addEventListener("click", () => {
@@ -698,17 +801,172 @@ function renderCampaign({ inside = location.hash === "#world" || location.hash =
       });
     });
   }
-  if (inside) mountCampaignWorld(root, (stageId) => {
-    unmountCampaignWorld();
+  const startStage = (stageId) => {
     history.pushState({}, "", `/campaign#${stageId}`);
     stopCampaignBattle = startCampaignBattle(root, () => {
       stopCampaignBattle = null;
       history.pushState({}, "", "/campaign#world");
       renderCampaign({ inside: true });
     }, { stageId });
+  };
+  if (inside && region === "city") {
+    // Loja ou mapa abertos por cima da cidade: o personagem fica parado.
+    let closeOverlay = null;
+    const isPaused = () => Boolean(closeOverlay) || (inventoryOverlay ? !inventoryOverlay.hidden : false);
+    mountCityWorld(root, {
+      heldItem,
+      onHotbarKey: selectHotbar,
+      onSail: () => startVoyage("island"),
+      isPaused,
+      spawnAt,
+      onPlace: (id) => {
+        if (id === "fisher") {
+          // Seu Tobias conta da rede roubada e oferece a missão debaixo do cais.
+          closeOverlay = openFisherTalk(root, {
+            onStart: () => {
+              closeOverlay = null;
+              unmountWorlds();
+              history.pushState({}, "", "/campaign#pier");
+              stopCampaignBattle = startCampaignBattle(root, () => {
+                stopCampaignBattle = null;
+                history.pushState({}, "", "/campaign#city");
+                renderCampaign({ inside: true, spawnAt: "fisher" });
+              }, { stageId: "pier" });
+            },
+            onClose: () => { closeOverlay = null; },
+          });
+          return;
+        }
+        if (id === "technician") {
+          // Missão principal 1: o técnico pede ajuda do lado de fora e a fase começa dentro da usina.
+          closeOverlay = openTechnicianTalk(root, {
+            onStart: () => {
+              closeOverlay = null;
+              if (!isQuestUnlocked(PLANT_QUEST, getCampaignProgress())) return;
+              unmountWorlds();
+              history.pushState({}, "", "/campaign#plant");
+              stopCampaignBattle = startCampaignBattle(root, () => {
+                stopCampaignBattle = null;
+                history.pushState({}, "", "/campaign#city");
+                renderCampaign({ inside: true, spawnAt: "technician" });
+              }, { stageId: "plant" });
+            },
+            onClose: () => { closeOverlay = null; },
+          });
+          return;
+        }
+        if (id === "informant") {
+          // Missão principal 2: o Corvo só sai da caixa (e só deixa entrar no armazém) à noite.
+          const talk = () => {
+            closeOverlay = openInformantTalk(root, {
+              onStart: () => {
+                closeOverlay = null;
+                if (!isQuestUnlocked(CARGO_QUEST, getCampaignProgress())) return;
+                unmountWorlds();
+                history.pushState({}, "", "/campaign#cargo");
+                stopCampaignBattle = startCampaignBattle(root, () => {
+                  stopCampaignBattle = null;
+                  history.pushState({}, "", "/campaign#city");
+                  renderCampaign({ inside: true, spawnAt: "informant" });
+                }, { stageId: "cargo" });
+              },
+              // Amanheceu no meio da conversa: ele volta para dentro da caixa.
+              onDawn: talk,
+              onClose: () => { closeOverlay = null; },
+            });
+          };
+          talk();
+          return;
+        }
+        if (id === "guard") {
+          // O Guarda Bento pede ajuda com os peixes; ao aceitar, começa a fase no lago do parque.
+          closeOverlay = openGuardTalk(root, {
+            onStart: () => {
+              closeOverlay = null;
+              unmountWorlds();
+              history.pushState({}, "", "/campaign#pond");
+              stopCampaignBattle = startCampaignBattle(root, () => {
+                stopCampaignBattle = null;
+                history.pushState({}, "", "/campaign#city");
+                renderCampaign({ inside: true, spawnAt: "guard" });
+              }, { stageId: "pond" });
+            },
+            onClose: () => { closeOverlay = null; },
+          });
+          return;
+        }
+        if (id.startsWith("villager:")) {
+          closeOverlay = openVillagerTalk(root, id.slice(9), { onClose: () => { closeOverlay = null; } });
+          return;
+        }
+        if (id === "catlady") {
+          // Dona Celeste pede ajuda: ao aceitar, o Fiapo aparece num poste e o radar de miados liga.
+          closeOverlay = openCatLadyTalk(root, {
+            onAccept: () => {
+              closeOverlay = null;
+              acceptCatQuest();
+              renderCampaign({ inside: true, spawnAt: "catlady" });
+            },
+            onClose: () => { closeOverlay = null; },
+          });
+          return;
+        }
+        if (id === "catpole") {
+          unmountWorlds();
+          history.pushState({}, "", "/campaign#cat");
+          stopCampaignBattle = startCampaignBattle(root, () => {
+            stopCampaignBattle = null;
+            history.pushState({}, "", "/campaign#city");
+            // Salvo, o gato já está com a dona; senão, o jogador volta para o pé do poste.
+            renderCampaign({ inside: true, spawnAt: isCatLost() ? "catpole" : "catlady" });
+          }, { stageId: "cat" });
+          return;
+        }
+        if (id === "lab") {
+          history.pushState({}, "", "/campaign#lab");
+          renderLab();
+          return;
+        }
+        if (id === "arcade") {
+          history.pushState({}, "", "/campaign#arcade");
+          renderArcadeHall();
+          return;
+        }
+        closeOverlay = openCityShop(root, id, {
+          onClose: (changed) => {
+            closeOverlay = null;
+            // Comprou algo: redesenha a cidade (mochila e carteira) com o personagem na porta da loja.
+            if (changed) renderCampaign({ inside: true, spawnAt: id });
+          },
+        });
+      },
+      onOpenMap: (here) => {
+        closeOverlay = openCityGuide(root, { here, onClose: () => { closeOverlay = null; } });
+      },
+    });
+    return;
+  }
+  if (inside) mountCampaignWorld(root, (stageId) => {
+    unmountCampaignWorld();
+    if (stageId !== "kraken") {
+      startStage(stageId);
+      return;
+    }
+    // Pescar nas bolhas: a cutscene dos tentáculos abre a luta contra o Kraken.
+    let stopScene = playKrakenIntroCutscene(root, () => {
+      stopScene = null;
+      startStage("kraken");
+    });
+    stopCampaignBattle = () => stopScene?.();
   }, {
     portCleared: progress.portCleared,
     forestCleared: progress.forestCleared,
+    quarryCleared: progress.quarryCleared,
+    krakenCleared: progress.krakenCleared,
+    shipRepaired: progress.shipRepaired,
+    spawnAtPort: arriving,
+    heldItem,
+    onHotbarKey: selectHotbar,
     onPortInteract: () => {
       history.pushState({}, "", "/campaign#harbor");
       renderCampaignPort();
@@ -716,8 +974,76 @@ function renderCampaign({ inside = location.hash === "#world" || location.hash =
   });
 }
 
+/** Dentro do laboratório da Dra. Íris, em Ampéria. */
+function renderLab() {
+  unmountWorlds();
+  stopCampaignBattle?.();
+  stopCampaignBattle = null;
+  closeMapEditor();
+  startCityAmbience();
+  stopVictory();
+  stopMenuMascot();
+  clearRoomTransition();
+  stopMatchIntro();
+  player = null;
+  root.innerHTML = labMarkup(getCampaignProgress());
+  let closeMap = null;
+  const stopLab = mountLab(root, {
+    onExit: () => {
+      history.pushState({}, "", "/campaign#city");
+      renderCampaign({ inside: true, spawnAt: "lab" });
+    },
+    onOpenMap: () => {
+      if (closeMap) return;
+      closeMap = openCityGuide(root, { onClose: () => { closeMap = null; } });
+    },
+  });
+  stopCampaignBattle = () => { closeMap?.(); stopLab(); };
+}
+
+/** Dentro do Fliperama Volt, em Ampéria. `result` é a partida que acabou de terminar na máquina. */
+function renderArcadeHall(result = null) {
+  unmountWorlds();
+  stopCampaignBattle?.();
+  stopCampaignBattle = null;
+  closeMapEditor();
+  startCityAmbience();
+  stopVictory();
+  stopMenuMascot();
+  clearRoomTransition();
+  stopMatchIntro();
+  player = null;
+  root.innerHTML = arcadeHallMarkup(getCampaignProgress());
+  let closeMap = null;
+  const stopHall = mountArcadeHall(root, {
+    result,
+    onExit: () => {
+      history.pushState({}, "", "/campaign#city");
+      renderCampaign({ inside: true, spawnAt: "arcade" });
+    },
+    onPlay: () => {
+      stopHall();
+      closeMap?.();
+      history.pushState({}, "", "/campaign#cabinet");
+      const stopCabinet = openArcadeCabinet(root, {
+        onExit: (played) => {
+          stopCampaignBattle = null;
+          history.pushState({}, "", "/campaign#arcade");
+          renderArcadeHall(played);
+        },
+      });
+      stopCampaignBattle = stopCabinet;
+    },
+    onOpenMap: () => {
+      if (closeMap) return;
+      closeMap = openCityGuide(root, { onClose: () => { closeMap = null; } });
+    },
+  });
+  stopCampaignBattle = () => { closeMap?.(); stopHall(); };
+}
+
 function renderCampaignPort() {
-  unmountCampaignWorld();
+  unmountWorlds();
   stopCampaignBattle?.();
   stopCampaignBattle = null;
   closeMapEditor();
@@ -729,21 +1055,51 @@ function renderCampaignPort() {
   player = null;
   const progress = getCampaignProgress();
   const hasBackpack = progress.inventory.includes("captains-backpack");
-  root.innerHTML = campaignPortMarkup({ hasBackpack, partsFound: shipPartsFound(progress), hasCaptain: progress.forestCleared });
+  const shipState = { shipRepaired: progress.shipRepaired, canRepair: canRepairShip(progress) };
+  root.innerHTML = campaignPortMarkup({ hasBackpack, partsFound: shipPartsFound(progress), hasCaptain: progress.forestCleared, ...shipState });
   const portCaptain = root.querySelector("#port-captain-canvas")?.getContext("2d");
   if (portCaptain) drawCaptain(portCaptain, 24, 40, 0);
   root.querySelector("#campaign-port-back").addEventListener("click", () => {
     history.pushState({}, "", "/campaign#world");
     renderCampaign({ inside: true });
   });
-  mountShipScanner(root);
+  mountShipScanner(root, shipState);
+  mountShipRepair(root);
+  root.querySelector("#campaign-travel-city")?.addEventListener("click", () => startVoyage("city"));
+}
+
+/**
+ * Consertar o navio: com as quatro peças, o botão aparece depois do scan.
+ * Um clarão cobre o casco, as peças saem da mochila e o porto volta com o navio inteiro.
+ */
+function mountShipRepair(root) {
+  const button = root.querySelector("#campaign-repair-ship");
+  const scene = root.querySelector("#port-ship-scene");
+  const status = root.querySelector("#ship-scan-status");
+  if (!button || !scene || !status) return;
+  button.addEventListener("click", () => {
+    if (!repairShip()) return;
+    playPickupSound();
+    button.disabled = true;
+    root.querySelector("#campaign-inspect-ship")?.setAttribute("disabled", "");
+    status.textContent = t("campaign.repairing");
+    scene.classList.remove("is-scanning", "is-scanned");
+    scene.classList.add("is-repairing");
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    window.setTimeout(() => {
+      if (!scene.isConnected) return;
+      renderCampaignPort();
+      root.querySelector("#port-ship-scene")?.classList.add("is-just-repaired");
+      root.querySelector("#campaign-inspect-ship")?.focus();
+    }, reducedMotion ? 0 : 1400);
+  });
 }
 
 /**
  * Examinar o navio: o holograma da mochila varre o casco, marca os sinais
  * das peças um a um e escreve o resultado numa caixa de diálogo arcade.
  */
-function mountShipScanner(root) {
+function mountShipScanner(root, shipState = {}) {
   const button = root.querySelector("#campaign-inspect-ship");
   const scene = root.querySelector("#port-ship-scene");
   const status = root.querySelector("#ship-scan-status");
@@ -751,7 +1107,8 @@ function mountShipScanner(root) {
   const typed = root.querySelector("#campaign-inspect-typed");
   if (!button || !scene || !status || !result || !typed) return;
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const message = t("campaign.examineShipResult");
+  const message = t(examineResultKey(shipState));
+  const repairButton = root.querySelector("#campaign-repair-ship");
   let timer = 0;
   let typing = 0;
   button.addEventListener("click", () => {
@@ -777,6 +1134,7 @@ function mountShipScanner(root) {
         result.classList.add("is-done");
         button.disabled = false;
         button.querySelector("span").textContent = t("campaign.scanAgain");
+        if (repairButton) repairButton.hidden = false;
       };
       if (reducedMotion) { finish(); return; }
       let index = 0;
@@ -1610,6 +1968,9 @@ function showToast(key, danger = false) { document.body.insertAdjacentHTML("befo
 // Inicializa o sistema de áudio.
 initializeAudio();
 
+// Dia e noite: o tempo corre dentro do mundo da campanha (a tela do planeta não tem hash).
+startDayClock(() => location.pathname === "/campaign" && Boolean(location.hash));
+
 /**
  * Detecta navegação pelo histórico do navegador.
  */
@@ -1630,6 +1991,19 @@ window.addEventListener(
     }
   },
 );
+
+// /campaign?reiniciar=amperia volta a campanha para a chegada em Ampéria (para testar as fases da cidade).
+if (location.pathname === "/campaign" && new URLSearchParams(location.search).get("reiniciar") === "amperia") {
+  const confirmed = window.confirm(t("campaign.restartCityConfirm"));
+  if (confirmed) restartFromCityArrival();
+  history.replaceState({}, "", confirmed ? "/campaign#city" : "/campaign");
+}
+
+// /campaign?hora=noite adianta o relógio para o começo da noite (para testar o que só acontece no escuro).
+if (location.pathname === "/campaign" && new URLSearchParams(location.search).get("hora") === "noite") {
+  skipToNight();
+  history.replaceState({}, "", "/campaign#city");
+}
 
 // Verifica se o usuário abriu diretamente
 // um link para uma sala.
