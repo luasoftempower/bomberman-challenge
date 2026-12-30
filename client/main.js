@@ -1,4 +1,35 @@
 import { characterFor } from "./identity.js";
+import { PIXEL_ICONS, pixelSvg } from "./components/pixel-icons.js";
+import { islandWarmup, mountCampaignWorld, unmountCampaignWorld } from "./campaign-world.js";
+import { cityWarmup, mountCityWorld, unmountCityWorld } from "./city-world.js";
+import { skipToNight, startDayClock } from "./day-clock.js";
+import { playVoyageCutscene } from "./voyage-cutscene.js";
+import { mountPortView } from "./voyage-art.js";
+import { mountPlanet } from "./planet-art.js";
+import { startCampaignBattle } from "./campaign-battle.js";
+import { ABILITY_SLOT_START, acceptCatQuest, canRepairShip, travelTo, getCampaignProgress, hasNewItems, HOTBAR_SIZE, repairShip, HOTBAR_START, inventoryLayout, isAbilityKind, markItemsSeen, resetCampaignProgress, restartFromCityArrival, saveInventoryLayout, selectHotbarSlot, shipPartsFound } from "./campaign-progress.js";
+import { labMarkup, mountLab } from "./lab-interior.js";
+import { arcadeHallMarkup, mountArcadeHall } from "./arcade-hall.js";
+import { openArcadeCabinet } from "./arcade-cabinet.js";
+import { openCityGuide } from "./city-guide.js";
+import { openCityShop } from "./city-shop.js";
+import { openFisherTalk } from "./city-fisher.js";
+import { isCatLost, openCatLadyTalk } from "./city-cat.js";
+import { PLANT_QUEST, openTechnicianTalk } from "./city-plant.js";
+import { CARGO_QUEST, openInformantTalk } from "./city-smuggler.js";
+import { TOWER_QUEST, openDoormanTalk } from "./city-tower.js";
+import { CORE_QUEST, openCommanderTalk } from "./city-core.js";
+import { FACTORY_QUEST, openNinaTalk } from "./city-factory.js";
+import { isQuestUnlocked } from "./city-guide-data.js";
+import { openGuardTalk, openVillagerTalk } from "./city-pond.js";
+import { openVendorTalk } from "./city-fair.js";
+import { openCourierTalk } from "./city-courier.js";
+import { startDroneFlight } from "./drone-flight.js";
+import { FINALE_QUEST, startFinale } from "./finale-run.js";
+import { lobbyMarkup, mountLobby } from "./krant-lobby.js";
+import { playKrakenIntroCutscene } from "./kraken-cutscene.js";
+import { campaignPortMarkup, examineResultKey } from "./components/campaign-port.js";
+import { drawCaptain } from "./forest-creatures.js";
 import { mountMapStudio, closeMapEditor, showMapError } from './components/map-picker.js';
 // ============================================================
 // IMPORTAÇÕES
@@ -11,6 +42,7 @@ import "./settings-menu.css";
 import { activePowers, powerLegendMarkup, powerListMarkup } from "./components/power-legend.js";
 import { brand } from "./components/brand.js";
 import { landingMarkup, createRoomButtonContent } from "./components/landing.js";
+import { campaignMarkup, INVENTORY_ITEMS, inventorySlotContent } from "./components/campaign.js";
 import { compactPowerupLegendMarkup, initializeGameplayGuide, paintPowerupIcons } from "./components/gameplay-guide.js";
 import { initializeMenuIntro } from "./components/menu-intro.js";
 import { REPLAY_INTRO_EVENT, settingsMenu, initializeSettingsMenu } from "./settings-menu.js";
@@ -27,10 +59,12 @@ import {
   playDrawSound,
   playLuaSoftSound,
   playMatchCountdown,
+  playPickupSound,
   playWinSound,
   setMenuMusicActive,
   setWalkingSoundActive,
   startBattleTheme,
+  startCityAmbience,
   stopMatchAudio,
 } from "./audio.js";
 
@@ -99,6 +133,7 @@ let socket;
 
 // Informações do jogador local.
 let player = null;
+let stopCampaignBattle = null;
 
 // Último estado da partida recebido do servidor.
 let latestSnapshot = null;
@@ -530,6 +565,763 @@ function renderLanding({ forceIntro = false } = {}) {
       event.preventDefault();
       joinFromLanding();
     }
+  });
+
+  root.querySelector("#campaign-button").addEventListener("click", () => {
+    history.pushState({}, "", "/campaign");
+    renderCampaign();
+  });
+}
+
+/** Desmonta o mapa da ilha e o da cidade (só um fica montado por vez). */
+function unmountWorlds() {
+  unmountCampaignWorld();
+  unmountCityWorld();
+}
+
+/**
+ * Viagem de navio entre a ilha e Ampéria: toca a cutscene e abre o mapa do destino.
+ * Na chegada à cidade aparece o letreiro com o nome; na ilha, o personagem desembarca no porto.
+ */
+function startVoyage(to) {
+  if (!travelTo(to)) return;
+  unmountWorlds();
+  stopCampaignBattle?.();
+  const stopScene = playVoyageCutscene(root, to, () => {
+    stopCampaignBattle = null;
+    history.pushState({}, "", to === "city" ? "/campaign#city" : "/campaign#world");
+    renderCampaign({ inside: true, arriving: true });
+  });
+  stopCampaignBattle = stopScene;
+}
+
+/** Prepara a arte do mapa aos poucos enquanto a tela do planeta está aberta, para a entrada ser imediata. */
+function warmCampaignArt(tasks) {
+  const next = () => {
+    if (!root.querySelector("#planet-canvas") || !tasks.length) return;
+    tasks.shift()();
+    window.setTimeout(next, 60);
+  };
+  window.setTimeout(next, 500);
+}
+
+function renderCampaign({ inside = ["#world", "#port", "#harbor", "#city", "#lab", "#pier", "#cat", "#pond", "#fair", "#plant", "#cargo", "#tower", "#core", "#factory", "#drone", "#krant", "#finale", "#arcade"].includes(location.hash), arriving = false, spawnAt = null } = {}) {
+  // O porto só existe na ilha: quem está no continente volta para a cidade.
+  if (location.hash === "#harbor" && getCampaignProgress().location !== "city") {
+    renderCampaignPort();
+    return;
+  }
+  // O laboratório fica em Ampéria.
+  if (location.hash === "#lab" && getCampaignProgress().location === "city") {
+    renderLab();
+    return;
+  }
+  // A Torre Krant também (recarregar no meio da batalha final volta para o saguão).
+  if (["#krant", "#finale"].includes(location.hash) && getCampaignProgress().location === "city" && isQuestUnlocked(FINALE_QUEST, getCampaignProgress())) {
+    history.replaceState({}, "", "/campaign#krant");
+    renderKrantLobby();
+    return;
+  }
+  // O Fliperama Volt também (a máquina, ao recarregar a página, volta para o salão).
+  if (["#arcade", "#cabinet"].includes(location.hash) && getCampaignProgress().location === "city") {
+    renderArcadeHall();
+    return;
+  }
+  unmountWorlds();
+  stopCampaignBattle?.();
+  stopCampaignBattle = null;
+  closeMapEditor();
+  // Dentro de Ampéria toca a música calma da cidade com o ambiente de rua (no lugar do tema do menu).
+  if (inside && getCampaignProgress().location === "city") startCityAmbience();
+  else setMenuMusicActive(true);
+  stopVictory();
+  stopMenuMascot();
+  clearRoomTransition();
+  stopMatchIntro();
+  player = null;
+  const progress = getCampaignProgress();
+  const hasBackpack = progress.inventory.includes("captains-backpack");
+  const layout = inventoryLayout(progress);
+  let selectedHotbar = progress.selectedHotbar;
+  const region = progress.location === "city" ? "city" : "island";
+  root.innerHTML = campaignMarkup({ inside, region, arriving, progress, portCleared: progress.portCleared, forestCleared: progress.forestCleared, quarryCleared: progress.quarryCleared, krakenCleared: progress.krakenCleared, shipRepaired: progress.shipRepaired, layout, selectedHotbar, hasBackpack, partsFound: shipPartsFound(progress) });
+  // Item na mão do personagem: o da casa selecionada da barra rápida.
+  const heldItem = () => layout[HOTBAR_START + selectedHotbar] || "";
+  const hotbarHud = root.querySelector("#campaign-hotbar");
+  const refreshHotbarHud = () => {
+    if (!hotbarHud) return;
+    hotbarHud.querySelectorAll("[data-hotbar-slot]").forEach((slot) => {
+      const index = Number(slot.dataset.hotbarSlot);
+      const kind = layout[HOTBAR_START + index];
+      slot.classList.toggle("is-filled", Boolean(kind));
+      slot.setAttribute("aria-pressed", String(index === selectedHotbar));
+      slot.setAttribute("aria-label", kind ? t(INVENTORY_ITEMS[kind].title) : t("campaign.emptySlot", { slot: HOTBAR_START + index + 1 }));
+      slot.innerHTML = `${kind ? pixelSvg(INVENTORY_ITEMS[kind].icon) : ""}<small aria-hidden="true">${index + 1}</small>`;
+    });
+    const held = heldItem();
+    hotbarHud.querySelector("#campaign-hotbar-held").textContent = held ? t(INVENTORY_ITEMS[held].title) : t("campaign.hotbarEmptyHand");
+    hotbarHud.classList.remove("is-switching");
+    void hotbarHud.offsetWidth;
+    hotbarHud.classList.add("is-switching");
+  };
+  const selectHotbar = (index) => {
+    if (index < 0 || index >= HOTBAR_SIZE) return;
+    selectedHotbar = index;
+    selectHotbarSlot(index);
+    refreshHotbarHud();
+  };
+  hotbarHud?.querySelectorAll("[data-hotbar-slot]").forEach((slot) => {
+    slot.addEventListener("click", () => selectHotbar(Number(slot.dataset.hotbarSlot)));
+  });
+  root.querySelector("#campaign-back").addEventListener("click", () => {
+    if (inside) {
+      history.pushState({}, "", "/campaign");
+      renderCampaign({ inside: false });
+    } else {
+      history.pushState({}, "", "/");
+      renderLanding();
+    }
+  });
+  root.querySelector("#campaign-reset")?.addEventListener("click", () => {
+    if (!window.confirm(t("campaign.resetConfirm"))) return;
+    resetCampaignProgress();
+    renderCampaign({ inside: false });
+  });
+  const enterPlanet = root.querySelector("#enter-planet");
+  if (enterPlanet) {
+    mountPlanet(root.querySelector("#planet-canvas"));
+    warmCampaignArt(getCampaignProgress().location === "city" ? cityWarmup() : islandWarmup());
+  }
+  if (enterPlanet) enterPlanet.addEventListener("click", () => {
+    root.querySelector(".campaign-screen").classList.add("entering-world");
+    enterPlanet.disabled = true;
+    window.setTimeout(() => {
+      history.pushState({}, "", "/campaign#world");
+      renderCampaign({ inside: true });
+    }, 1250);
+  });
+  const inventoryToggle = root.querySelector("#campaign-inventory-toggle");
+  const inventoryOverlay = root.querySelector("#campaign-inventory-overlay");
+  const inventoryClose = root.querySelector("#campaign-inventory-close");
+  const inventoryOpen = () => Boolean(inventoryOverlay) && !inventoryOverlay.hidden;
+  // Conversa, loja ou mapa abertos por cima da cidade.
+  let closeOverlay = null;
+  if (inventoryToggle && inventoryOverlay && inventoryClose) {
+    let escapeHandler;
+    let openedByKey = false;
+    // A bolinha piscando só aparece enquanto há item que o jogador ainda não viu.
+    inventoryToggle.classList.toggle("has-new-item", hasNewItems(progress));
+    const closeInventory = () => {
+      inventoryOverlay.hidden = true;
+      inventoryToggle.setAttribute("aria-expanded", "false");
+      window.removeEventListener("keydown", escapeHandler);
+      // Aberta pela tecla E, o foco volta para o jogo: assim Enter e Espaço não reabrem a mochila.
+      if (openedByKey) document.activeElement?.blur();
+      else inventoryToggle.focus();
+      openedByKey = false;
+    };
+    // Tecla E: abre e fecha a mochila enquanto o jogador anda pela ilha ou pela cidade.
+    const onBackpackKey = (event) => {
+      if (!inventoryOverlay.isConnected) { window.removeEventListener("keydown", onBackpackKey); return; }
+      if (event.code !== "KeyE" || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.target.closest?.("input,textarea,select,[contenteditable='true']")) return;
+      // Nada de mochila no meio de uma conversa, loja, mapa, viagem ou cutscene.
+      if (closeOverlay || stopCampaignBattle) return;
+      event.preventDefault();
+      if (inventoryOpen()) { closeInventory(); return; }
+      inventoryToggle.click();
+      openedByKey = true;
+    };
+    window.addEventListener("keydown", onBackpackKey);
+    inventoryToggle.addEventListener("click", () => {
+      const opening = inventoryOverlay.hidden;
+      inventoryOverlay.hidden = !opening;
+      inventoryToggle.setAttribute("aria-expanded", String(opening));
+      if (opening) {
+        markItemsSeen();
+        inventoryToggle.classList.remove("has-new-item");
+        escapeHandler = (event) => { if (event.key === "Escape") closeInventory(); };
+        window.addEventListener("keydown", escapeHandler);
+        inventoryClose.focus();
+      } else {
+        window.removeEventListener("keydown", escapeHandler);
+      }
+    });
+    inventoryClose.addEventListener("click", closeInventory);
+    root.querySelector("#campaign-inventory-backdrop")?.addEventListener("click", closeInventory);
+    const loreLabel = root.querySelector("#inventory-lore-label");
+    const loreCopy = root.querySelector("#inventory-lore-copy");
+    const slots = [...inventoryOverlay.querySelectorAll("[data-inventory-slot]")];
+    let heldSlot = null;
+    let dragJustFinished = false;
+    const loreItems = INVENTORY_ITEMS;
+    const abilityNote = root.querySelector("#inventory-ability-note");
+    const showLore = (kind) => {
+      const item = loreItems[kind];
+      if (!item) return;
+      slots.forEach((slot) => slot.setAttribute("aria-pressed", String(slot.dataset.inventoryLore === kind)));
+      loreLabel.textContent = t(item.title);
+      loreCopy.textContent = t(item.copy);
+    };
+    // As casas de habilidade só aceitam habilidades (e nada sai delas trocando por um item comum).
+    const fitsSlot = (kind, slot) => !kind || Number(slot.dataset.inventorySlot) < ABILITY_SLOT_START || isAbilityKind(kind);
+    const setSlotItem = (slot, kind) => {
+      const slotNumber = Number(slot.dataset.inventorySlot);
+      slot.classList.toggle("minecraft-slot-filled", Boolean(kind));
+      slot.classList.toggle("inventory-lore-item", Boolean(kind));
+      slot.classList.remove("inventory-item-held");
+      slot.innerHTML = inventorySlotContent(kind, slotNumber);
+      layout[slotNumber] = kind || "";
+      if (kind) {
+        const itemKey = loreItems[kind].title;
+        slot.dataset.inventoryLore = kind;
+        slot.setAttribute("aria-label", t(itemKey));
+        slot.title = t(itemKey);
+        slot.draggable = true;
+      } else {
+        delete slot.dataset.inventoryLore;
+        slot.setAttribute("aria-label", t("campaign.emptySlot", { slot: slotNumber + 1 }));
+        slot.removeAttribute("title");
+        slot.draggable = false;
+      }
+    };
+    const moveItem = (from, to) => {
+      if (!from || !to || from === to) return;
+      const sourceKind = from.dataset.inventoryLore || "";
+      const destinationKind = to.dataset.inventoryLore || "";
+      if (!sourceKind) return;
+      if (!fitsSlot(sourceKind, to) || !fitsSlot(destinationKind, from)) {
+        if (abilityNote) {
+          abilityNote.textContent = t("campaign.abilitySlotsOnly");
+          abilityNote.classList.remove("is-warning");
+          void abilityNote.offsetWidth;
+          abilityNote.classList.add("is-warning");
+        }
+        from.classList.remove("inventory-item-held");
+        heldSlot = null;
+        return;
+      }
+      setSlotItem(from, destinationKind);
+      setSlotItem(to, sourceKind);
+      heldSlot = null;
+      showLore(sourceKind);
+      // Guarda as posições e atualiza a barra rápida da tela.
+      saveInventoryLayout(layout);
+      if (abilityNote && [from, to].some((slot) => Number(slot.dataset.inventorySlot) >= ABILITY_SLOT_START)) {
+        abilityNote.classList.remove("is-warning");
+        abilityNote.textContent = t("campaign.abilityEquipped", { count: layout.slice(ABILITY_SLOT_START).filter(Boolean).length });
+      }
+      refreshHotbarHud();
+    };
+    slots.forEach((slot) => {
+      slot.addEventListener("click", () => {
+        if (dragJustFinished) { dragJustFinished = false; return; }
+        const kind = slot.dataset.inventoryLore;
+        if (heldSlot && heldSlot !== slot) {
+          moveItem(heldSlot, slot);
+          return;
+        }
+        if (heldSlot === slot) {
+          heldSlot = null;
+          slot.classList.remove("inventory-item-held");
+          return;
+        }
+        if (kind) {
+          heldSlot = slot;
+          slot.classList.add("inventory-item-held");
+          showLore(kind);
+        }
+      });
+      slot.addEventListener("dragstart", (event) => {
+        if (!slot.dataset.inventoryLore) { event.preventDefault(); return; }
+        heldSlot = slot;
+        event.dataTransfer?.setData("text/plain", slot.dataset.inventorySlot);
+        if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
+      });
+      slot.addEventListener("dragover", (event) => { if (heldSlot && heldSlot !== slot) event.preventDefault(); });
+      slot.addEventListener("drop", (event) => {
+        event.preventDefault();
+        if (!heldSlot) return;
+        moveItem(heldSlot, slot);
+        dragJustFinished = true;
+      });
+      slot.addEventListener("dragend", () => {
+        slots.forEach((entry) => entry.classList.remove("inventory-item-held"));
+        heldSlot = null;
+      });
+    });
+  }
+  const startStage = (stageId) => {
+    history.pushState({}, "", `/campaign#${stageId}`);
+    stopCampaignBattle = startCampaignBattle(root, () => {
+      stopCampaignBattle = null;
+      history.pushState({}, "", "/campaign#world");
+      renderCampaign({ inside: true });
+    }, { stageId });
+  };
+  if (inside && region === "city") {
+    // Com qualquer janela aberta, o personagem fica parado.
+    const isPaused = () => Boolean(closeOverlay) || inventoryOpen();
+    mountCityWorld(root, {
+      heldItem,
+      onHotbarKey: selectHotbar,
+      onSail: () => startVoyage("island"),
+      isPaused,
+      spawnAt,
+      onPlace: (id) => {
+        if (id === "fisher") {
+          // Seu Tobias conta da rede roubada e oferece a missão debaixo do cais.
+          closeOverlay = openFisherTalk(root, {
+            onStart: () => {
+              closeOverlay = null;
+              unmountWorlds();
+              history.pushState({}, "", "/campaign#pier");
+              stopCampaignBattle = startCampaignBattle(root, () => {
+                stopCampaignBattle = null;
+                history.pushState({}, "", "/campaign#city");
+                renderCampaign({ inside: true, spawnAt: "fisher" });
+              }, { stageId: "pier" });
+            },
+            onClose: () => { closeOverlay = null; },
+          });
+          return;
+        }
+        if (id === "technician") {
+          // Missão principal 1: o técnico pede ajuda do lado de fora e a fase começa dentro da usina.
+          closeOverlay = openTechnicianTalk(root, {
+            onStart: () => {
+              closeOverlay = null;
+              if (!isQuestUnlocked(PLANT_QUEST, getCampaignProgress())) return;
+              unmountWorlds();
+              history.pushState({}, "", "/campaign#plant");
+              stopCampaignBattle = startCampaignBattle(root, () => {
+                stopCampaignBattle = null;
+                history.pushState({}, "", "/campaign#city");
+                renderCampaign({ inside: true, spawnAt: "technician" });
+              }, { stageId: "plant" });
+            },
+            onClose: () => { closeOverlay = null; },
+          });
+          return;
+        }
+        if (id === "informant") {
+          // Missão principal 2: o Corvo só sai da caixa (e só deixa entrar no armazém) à noite.
+          const talk = () => {
+            closeOverlay = openInformantTalk(root, {
+              onStart: () => {
+                closeOverlay = null;
+                if (!isQuestUnlocked(CARGO_QUEST, getCampaignProgress())) return;
+                unmountWorlds();
+                history.pushState({}, "", "/campaign#cargo");
+                stopCampaignBattle = startCampaignBattle(root, () => {
+                  stopCampaignBattle = null;
+                  history.pushState({}, "", "/campaign#city");
+                  renderCampaign({ inside: true, spawnAt: "informant" });
+                }, { stageId: "cargo" });
+              },
+              // Amanheceu no meio da conversa: ele volta para dentro da caixa.
+              onDawn: talk,
+              onClose: () => { closeOverlay = null; },
+            });
+          };
+          talk();
+          return;
+        }
+        if (id === "doorman") {
+          // Missão principal 3: o porteiro pede ajuda e o jogador sobe a prefeitura andar por andar.
+          closeOverlay = openDoormanTalk(root, {
+            onStart: () => {
+              closeOverlay = null;
+              if (!isQuestUnlocked(TOWER_QUEST, getCampaignProgress())) return;
+              unmountWorlds();
+              history.pushState({}, "", "/campaign#tower");
+              stopCampaignBattle = startCampaignBattle(root, () => {
+                stopCampaignBattle = null;
+                history.pushState({}, "", "/campaign#city");
+                renderCampaign({ inside: true, spawnAt: "doorman" });
+              }, { stageId: "tower" });
+            },
+            onClose: () => { closeOverlay = null; },
+          });
+          return;
+        }
+        if (id === "commander") {
+          // Missão principal 4: a Comandante Brasa empresta o traje isolante e o jogador entra na praça interditada.
+          closeOverlay = openCommanderTalk(root, {
+            onStart: () => {
+              closeOverlay = null;
+              if (!isQuestUnlocked(CORE_QUEST, getCampaignProgress())) return;
+              unmountWorlds();
+              history.pushState({}, "", "/campaign#core");
+              stopCampaignBattle = startCampaignBattle(root, () => {
+                stopCampaignBattle = null;
+                history.pushState({}, "", "/campaign#city");
+                renderCampaign({ inside: true, spawnAt: "commander" });
+              }, { stageId: "core" });
+            },
+            onClose: () => { closeOverlay = null; },
+          });
+          return;
+        }
+        if (id === "nina") {
+          // Missão principal 5: a Nina empresta o conversor e o jogador entra na fábrica de drones.
+          closeOverlay = openNinaTalk(root, {
+            onStart: () => {
+              closeOverlay = null;
+              if (!isQuestUnlocked(FACTORY_QUEST, getCampaignProgress())) return;
+              unmountWorlds();
+              history.pushState({}, "", "/campaign#factory");
+              stopCampaignBattle = startCampaignBattle(root, () => {
+                stopCampaignBattle = null;
+                history.pushState({}, "", "/campaign#city");
+                renderCampaign({ inside: true, spawnAt: "nina" });
+              }, { stageId: "factory" });
+            },
+            onClose: () => { closeOverlay = null; },
+          });
+          return;
+        }
+        if (id === "guard") {
+          // O Guarda Bento pede ajuda com os peixes; ao aceitar, começa a fase no lago do parque.
+          closeOverlay = openGuardTalk(root, {
+            onStart: () => {
+              closeOverlay = null;
+              unmountWorlds();
+              history.pushState({}, "", "/campaign#pond");
+              stopCampaignBattle = startCampaignBattle(root, () => {
+                stopCampaignBattle = null;
+                history.pushState({}, "", "/campaign#city");
+                renderCampaign({ inside: true, spawnAt: "guard" });
+              }, { stageId: "pond" });
+            },
+            onClose: () => { closeOverlay = null; },
+          });
+          return;
+        }
+        if (id === "vendor") {
+          // O Zé Caqui pede socorro com as barracas em curto; ao aceitar, começa a fase na feira.
+          closeOverlay = openVendorTalk(root, {
+            onStart: () => {
+              closeOverlay = null;
+              unmountWorlds();
+              history.pushState({}, "", "/campaign#fair");
+              stopCampaignBattle = startCampaignBattle(root, () => {
+                stopCampaignBattle = null;
+                history.pushState({}, "", "/campaign#city");
+                renderCampaign({ inside: true, spawnAt: "vendor" });
+              }, { stageId: "fair" });
+            },
+            onClose: () => { closeOverlay = null; },
+          });
+          return;
+        }
+        if (id === "courier") {
+          // A Lila empresta o Bipe: a missão é um jogo de nave, com tela própria.
+          closeOverlay = openCourierTalk(root, {
+            onStart: () => {
+              closeOverlay = null;
+              unmountWorlds();
+              history.pushState({}, "", "/campaign#drone");
+              stopCampaignBattle = startDroneFlight(root, () => {
+                stopCampaignBattle = null;
+                history.pushState({}, "", "/campaign#city");
+                renderCampaign({ inside: true, spawnAt: "courier" });
+              });
+            },
+            onClose: () => { closeOverlay = null; },
+          });
+          return;
+        }
+        if (id.startsWith("villager:")) {
+          closeOverlay = openVillagerTalk(root, id.slice(9), { onClose: () => { closeOverlay = null; } });
+          return;
+        }
+        if (id === "catlady") {
+          // Dona Celeste pede ajuda: ao aceitar, o Fiapo aparece num poste e o radar de miados liga.
+          closeOverlay = openCatLadyTalk(root, {
+            onAccept: () => {
+              closeOverlay = null;
+              acceptCatQuest();
+              renderCampaign({ inside: true, spawnAt: "catlady" });
+            },
+            onClose: () => { closeOverlay = null; },
+          });
+          return;
+        }
+        if (id === "catpole") {
+          unmountWorlds();
+          history.pushState({}, "", "/campaign#cat");
+          stopCampaignBattle = startCampaignBattle(root, () => {
+            stopCampaignBattle = null;
+            history.pushState({}, "", "/campaign#city");
+            // Salvo, o gato já está com a dona; senão, o jogador volta para o pé do poste.
+            renderCampaign({ inside: true, spawnAt: isCatLost() ? "catpole" : "catlady" });
+          }, { stageId: "cat" });
+          return;
+        }
+        if (id === "lab") {
+          history.pushState({}, "", "/campaign#lab");
+          renderLab();
+          return;
+        }
+        if (id === "krant") {
+          if (!isQuestUnlocked(FINALE_QUEST, getCampaignProgress())) return;
+          history.pushState({}, "", "/campaign#krant");
+          renderKrantLobby();
+          return;
+        }
+        if (id === "arcade") {
+          history.pushState({}, "", "/campaign#arcade");
+          renderArcadeHall();
+          return;
+        }
+        closeOverlay = openCityShop(root, id, {
+          onClose: (changed) => {
+            closeOverlay = null;
+            // Comprou algo: redesenha a cidade (mochila e carteira) com o personagem na porta da loja.
+            if (changed) renderCampaign({ inside: true, spawnAt: id });
+          },
+        });
+      },
+      onOpenMap: (here) => {
+        closeOverlay = openCityGuide(root, { here, onClose: () => { closeOverlay = null; } });
+      },
+    });
+    return;
+  }
+  if (inside) mountCampaignWorld(root, (stageId) => {
+    unmountCampaignWorld();
+    if (stageId !== "kraken") {
+      startStage(stageId);
+      return;
+    }
+    // Pescar nas bolhas: a cutscene dos tentáculos abre a luta contra o Kraken.
+    let stopScene = playKrakenIntroCutscene(root, () => {
+      stopScene = null;
+      startStage("kraken");
+    });
+    stopCampaignBattle = () => stopScene?.();
+  }, {
+    portCleared: progress.portCleared,
+    forestCleared: progress.forestCleared,
+    quarryCleared: progress.quarryCleared,
+    krakenCleared: progress.krakenCleared,
+    shipRepaired: progress.shipRepaired,
+    spawnAtPort: arriving,
+    heldItem,
+    isPaused: inventoryOpen,
+    onHotbarKey: selectHotbar,
+    onPortInteract: () => {
+      history.pushState({}, "", "/campaign#harbor");
+      renderCampaignPort();
+    },
+  });
+}
+
+/** Dentro do laboratório da Dra. Íris, em Ampéria. */
+function renderLab() {
+  unmountWorlds();
+  stopCampaignBattle?.();
+  stopCampaignBattle = null;
+  closeMapEditor();
+  startCityAmbience();
+  stopVictory();
+  stopMenuMascot();
+  clearRoomTransition();
+  stopMatchIntro();
+  player = null;
+  root.innerHTML = labMarkup(getCampaignProgress());
+  let closeMap = null;
+  const stopLab = mountLab(root, {
+    onExit: () => {
+      history.pushState({}, "", "/campaign#city");
+      renderCampaign({ inside: true, spawnAt: "lab" });
+    },
+    onOpenMap: () => {
+      if (closeMap) return;
+      closeMap = openCityGuide(root, { onClose: () => { closeMap = null; } });
+    },
+  });
+  stopCampaignBattle = () => { closeMap?.(); stopLab(); };
+}
+
+/** Dentro da Torre Krant: o saguão, o elevador e, lá em cima, a batalha final. */
+function renderKrantLobby() {
+  unmountWorlds();
+  stopCampaignBattle?.();
+  stopCampaignBattle = null;
+  closeMapEditor();
+  startCityAmbience();
+  stopVictory();
+  stopMenuMascot();
+  clearRoomTransition();
+  stopMatchIntro();
+  player = null;
+  const toStreet = () => {
+    history.pushState({}, "", "/campaign#city");
+    renderCampaign({ inside: true, spawnAt: "krant" });
+  };
+  root.innerHTML = lobbyMarkup();
+  stopCampaignBattle = mountLobby(root, {
+    onExit: toStreet,
+    onTop: () => {
+      unmountWorlds();
+      stopCampaignBattle?.();
+      history.pushState({}, "", "/campaign#finale");
+      stopCampaignBattle = startFinale(root, () => {
+        stopCampaignBattle = null;
+        toStreet();
+      });
+    },
+  });
+}
+
+/** Dentro do Fliperama Volt, em Ampéria. `result` é a partida que acabou de terminar na máquina. */
+function renderArcadeHall(result = null) {
+  unmountWorlds();
+  stopCampaignBattle?.();
+  stopCampaignBattle = null;
+  closeMapEditor();
+  startCityAmbience();
+  stopVictory();
+  stopMenuMascot();
+  clearRoomTransition();
+  stopMatchIntro();
+  player = null;
+  root.innerHTML = arcadeHallMarkup(getCampaignProgress());
+  let closeMap = null;
+  const stopHall = mountArcadeHall(root, {
+    result,
+    onExit: () => {
+      history.pushState({}, "", "/campaign#city");
+      renderCampaign({ inside: true, spawnAt: "arcade" });
+    },
+    onPlay: () => {
+      stopHall();
+      closeMap?.();
+      history.pushState({}, "", "/campaign#cabinet");
+      const stopCabinet = openArcadeCabinet(root, {
+        onExit: (played) => {
+          stopCampaignBattle = null;
+          history.pushState({}, "", "/campaign#arcade");
+          renderArcadeHall(played);
+        },
+      });
+      stopCampaignBattle = stopCabinet;
+    },
+    onOpenMap: () => {
+      if (closeMap) return;
+      closeMap = openCityGuide(root, { onClose: () => { closeMap = null; } });
+    },
+  });
+  stopCampaignBattle = () => { closeMap?.(); stopHall(); };
+}
+
+function renderCampaignPort() {
+  unmountWorlds();
+  stopCampaignBattle?.();
+  stopCampaignBattle = null;
+  closeMapEditor();
+  setMenuMusicActive(true);
+  stopVictory();
+  stopMenuMascot();
+  clearRoomTransition();
+  stopMatchIntro();
+  player = null;
+  const progress = getCampaignProgress();
+  const hasBackpack = progress.inventory.includes("captains-backpack");
+  const shipState = { shipRepaired: progress.shipRepaired, canRepair: canRepairShip(progress) };
+  root.innerHTML = campaignPortMarkup({ hasBackpack, partsFound: shipPartsFound(progress), hasCaptain: progress.forestCleared, ...shipState });
+  mountPortView(root.querySelector("#port-hub-view"));
+  const portCaptain = root.querySelector("#port-captain-canvas")?.getContext("2d");
+  if (portCaptain) drawCaptain(portCaptain, 32, 70, 0);
+  root.querySelector("#campaign-port-back").addEventListener("click", () => {
+    history.pushState({}, "", "/campaign#world");
+    renderCampaign({ inside: true });
+  });
+  mountShipScanner(root, shipState);
+  mountShipRepair(root);
+  root.querySelector("#campaign-travel-city")?.addEventListener("click", () => startVoyage("city"));
+}
+
+/**
+ * Consertar o navio: com as quatro peças, o botão aparece depois do scan.
+ * Um clarão cobre o casco, as peças saem da mochila e o porto volta com o navio inteiro.
+ */
+function mountShipRepair(root) {
+  const button = root.querySelector("#campaign-repair-ship");
+  const scene = root.querySelector("#port-ship-scene");
+  const status = root.querySelector("#ship-scan-status");
+  if (!button || !scene || !status) return;
+  button.addEventListener("click", () => {
+    if (!repairShip()) return;
+    playPickupSound();
+    button.disabled = true;
+    root.querySelector("#campaign-inspect-ship")?.setAttribute("disabled", "");
+    status.textContent = t("campaign.repairing");
+    scene.classList.remove("is-scanning", "is-scanned");
+    scene.classList.add("is-repairing");
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    window.setTimeout(() => {
+      if (!scene.isConnected) return;
+      renderCampaignPort();
+      root.querySelector("#port-ship-scene")?.classList.add("is-just-repaired");
+      root.querySelector("#campaign-inspect-ship")?.focus();
+    }, reducedMotion ? 0 : 1400);
+  });
+}
+
+/**
+ * Examinar o navio: o holograma da mochila varre o casco, marca os sinais
+ * das peças um a um e escreve o resultado numa caixa de diálogo arcade.
+ */
+function mountShipScanner(root, shipState = {}) {
+  const button = root.querySelector("#campaign-inspect-ship");
+  const scene = root.querySelector("#port-ship-scene");
+  const status = root.querySelector("#ship-scan-status");
+  const result = root.querySelector("#campaign-inspect-result");
+  const typed = root.querySelector("#campaign-inspect-typed");
+  if (!button || !scene || !status || !result || !typed) return;
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const message = t(examineResultKey(shipState));
+  const repairButton = root.querySelector("#campaign-repair-ship");
+  let timer = 0;
+  let typing = 0;
+  button.addEventListener("click", () => {
+    clearTimeout(timer);
+    clearInterval(typing);
+    scene.classList.remove("is-scanned");
+    result.hidden = true;
+    result.classList.remove("is-done");
+    typed.textContent = "";
+    void scene.offsetWidth;
+    scene.classList.add("is-scanning");
+    status.textContent = t("campaign.scanning");
+    button.disabled = true;
+    timer = window.setTimeout(() => {
+      if (!scene.isConnected) return;
+      scene.classList.remove("is-scanning");
+      scene.classList.add("is-scanned");
+      status.textContent = t("campaign.scanComplete");
+      result.hidden = false;
+      const finish = () => {
+        clearInterval(typing);
+        typed.textContent = message;
+        result.classList.add("is-done");
+        button.disabled = false;
+        button.querySelector("span").textContent = t("campaign.scanAgain");
+        if (repairButton) repairButton.hidden = false;
+      };
+      if (reducedMotion) { finish(); return; }
+      let index = 0;
+      typing = window.setInterval(() => {
+        if (!typed.isConnected) { clearInterval(typing); return; }
+        index += 1;
+        typed.textContent = message.slice(0, index);
+        if (index >= message.length) finish();
+      }, 24);
+      result.onclick = finish;
+    }, reducedMotion ? 0 : 1900);
   });
 }
 
@@ -1352,6 +2144,9 @@ function showToast(key, danger = false) { document.body.insertAdjacentHTML("befo
 // Inicializa o sistema de áudio.
 initializeAudio();
 
+// Dia e noite: o tempo corre dentro do mundo da campanha (a tela do planeta não tem hash).
+startDayClock(() => location.pathname === "/campaign" && Boolean(location.hash));
+
 /**
  * Detecta navegação pelo histórico do navegador.
  */
@@ -1365,11 +2160,26 @@ window.addEventListener(
 
     if (code) {
       renderDirectJoin(code);
+    } else if (location.pathname === "/campaign") {
+      renderCampaign();
     } else {
       renderLanding();
     }
   },
 );
+
+// /campaign?reiniciar=amperia volta a campanha para a chegada em Ampéria (para testar as fases da cidade).
+if (location.pathname === "/campaign" && new URLSearchParams(location.search).get("reiniciar") === "amperia") {
+  const confirmed = window.confirm(t("campaign.restartCityConfirm"));
+  if (confirmed) restartFromCityArrival();
+  history.replaceState({}, "", confirmed ? "/campaign#city" : "/campaign");
+}
+
+// /campaign?hora=noite adianta o relógio para o começo da noite (para testar o que só acontece no escuro).
+if (location.pathname === "/campaign" && new URLSearchParams(location.search).get("hora") === "noite") {
+  skipToNight();
+  history.replaceState({}, "", "/campaign#city");
+}
 
 // Verifica se o usuário abriu diretamente
 // um link para uma sala.
@@ -1378,6 +2188,8 @@ const initialRoom =
 
 if (initialRoom) {
   renderDirectJoin(initialRoom);
+} else if (location.pathname === "/campaign") {
+  renderCampaign();
 } else {
   renderLanding();
 }
