@@ -1,20 +1,26 @@
 import { drawArenaProp, isArenaArtReady } from "./arena-art.js";
 import { drawEnergyTile } from './map-art.js';
-import { drawForestAmbience, drawForestCanopies, drawForestGroundDetails, drawForestHedge, drawForestPillar, drawForestStump } from "./forest-art.js";
+import { drawForestAmbience, drawForestCanopies, drawForestStatic } from "./forest-art.js";
 import { drawCaptainCage, drawForestInsect } from "./forest-creatures.js";
-import { drawGolem, drawPebble, drawQuarryAmbience, drawQuarryBoundary, drawQuarryFloor, drawQuarryPillar, drawQuarryRock, drawReward } from "./quarry-art.js";
+import { drawGolem, drawPebble, drawQuarryAmbience, drawQuarryStatic, drawReward } from "./quarry-art.js";
 import { drawKrakenBack, drawKrakenFront, drawKrakenStatic, drawKrakenWater } from "./kraken-art.js";
 import { drawArcadeEntities, drawArcadeStatic } from "./arcade-art.js";
 import { drawPierAmbience, drawPierEntities, drawPierStatic, drawPierWater } from "./pier-art.js";
 import { drawCatAmbience, drawCatEntities, drawCatFloor, drawCatStatic } from "./cat-art.js";
 import { drawCargoAmbience, drawCargoEntities, drawCargoFloor, drawCargoStatic } from "./cargo-art.js";
+import { drawCoreAmbience, drawCoreEntities, drawCoreFloor, drawCoreStatic } from "./core-art.js";
+import { drawFactoryAmbience, drawFactoryEntities, drawFactoryFloor, drawFactoryStatic } from "./factory-art.js";
+import { drawTowerAmbience, drawTowerEntities, drawTowerFloor, drawTowerStatic } from "./tower-art.js";
 import { drawPlantAmbience, drawPlantEntities, drawPlantFloor, drawPlantStatic } from "./plant-art.js";
+import { drawFairAmbience, drawFairEntities, drawFairFloor, drawFairStatic } from "./fair-art.js";
 import { drawPondAmbience, drawPondEntities, drawPondFloor, drawPondStatic } from "./pond-art.js";
 import { drawHarborAmbience, drawHarborRobot, drawHarborRobotWreck, drawHarborStatic, drawHarborWaterDetails } from "./harbor-art.js";
 import { CHARACTERS, drawCyborg, drawCharge } from "./identity.js";
 import { STEP_LENGTH } from "./cyborg-walk.js";
+import { drawWater, floor, pairLayers, plateFloor } from "./props.js";
+import { R, castShadow, sculpt } from "./sculpt.js";
 import { arenaDimensions, isArenaBoundary } from "../shared/arena.js";
-import { BLAST_SECONDS, CRATE, EMPTY, PLAYER_COLORS, TILE_SIZE, VOID, WALL } from "../shared/constants.js";
+import { BLAST_SECONDS, CRATE, TILE_SIZE, VOID, WALL } from "../shared/constants.js";
 
 // Os mapas são fracos (WeakMap): quando a tela remove um canvas, o navegador
 // pode liberar automaticamente o contexto e o cache associados a ele.
@@ -23,31 +29,13 @@ const staticArenaLayers = new WeakMap();
 // Reutilizado entre quadros para não criar Set e strings intermediárias com
 // map() durante cada desenho da arena.
 const liveDischargeKeys = new Set();
-const harborWaterFrames = Array.from({ length: 6 }, (_, index) => {
-  const image = new Image();
-  image.src = `/raivolt-water-0${index + 1}.png`;
-  return image;
-});
-const forestGrassSprite = new Image();
-forestGrassSprite.src = "/raivolt-forest-grass.png";
-
 const px = (context, color, x, y, width, height) => {
   context.fillStyle = color;
   context.fillRect(Math.round(x), Math.round(y), Math.round(width), Math.round(height));
 };
 
-// Quiet matte surfaces: navigable floor, solid steel and segmented breakable cover.
-function drawFloor(context,left,top,x,y) {
- // Broad slate panels: restrained material shading leaves the action readable.
- px(context,'#111e2a',left,top,40,40);
- px(context,(x+y)%2?'#1b2d3a':'#1d303d',left+1,top+1,39,39);
- px(context,'#263b48',left+2,top+1,36,1);
- px(context,'#213440',left+2,top+2,36,7);
- px(context,'#152530',left+2,top+36,36,3);
- px(context,'#172834',left+37,top+3,2,33);
- // Very occasional wear, never repeated circuitry or blinking decorations.
- if((x*7+y*3)%11===0){px(context,'#2a404b',left+27,top+29,5,1);px(context,'#152631',left+30,top+30,4,1);}
-}
+// Piso da arena original: chapas de aço azuladas, da mesma família dos blocos.
+const ARENA_FLOOR = plateFloor(["#0d1424", "#131f34", "#1b2c44", "#253a54", "#365068", "#5a7a90"], { seed: 3, light: 0.46, vary: 0.07 });
 function drawWall(context,left,top,border) {
  if(drawArenaProp(context,"wall",left+1,top+1,38,38,border?.85:1))return;
  const r=(color,a,b,w,h)=>px(context,color,left+a,top+b,w,h);
@@ -72,279 +60,136 @@ function drawCrate(context,left,top) {
  r('#67584f',8,26,10,1);r('#67584f',22,26,10,1);
 }
 
-function drawForestFloor(context,left,top,x,y) {
-  const shade = (x * 13 + y * 7) % 3;
-  px(context, '#12232c', left, top, 40, 40);
-  px(context, shade === 0 ? '#27434a' : '#2b484e', left + 1, top + 1, 38, 38);
-  px(context, '#3b6260', left + 3, top + 4, 7, 2);
-  px(context, '#1b343d', left + 20, top + 6, 12, 2);
-  px(context, '#46716b', left + 24, top + 10, 5, 2);
-  px(context, '#18323b', left + 4, top + 17, 10, 2);
-  px(context, '#426b69', left + 11, top + 26, 7, 2);
-  px(context, '#19343c', left + 27, top + 30, 8, 2);
-  if ((x * 5 + y * 3) % 3 === 0) {
-    px(context, '#77a18d', left + 7, top + 9, 2, 3);
-    px(context, '#5d928b', left + 9, top + 8, 2, 2);
-    px(context, '#83a996', left + 30, top + 22, 2, 3);
-  } else {
-    px(context, '#68918e', left + 22, top + 14, 2, 3);
-    px(context, '#709b94', left + 24, top + 13, 2, 2);
-    px(context, '#5d8989', left + 6, top + 31, 2, 2);
-  }
-  if ((x + y) % 4 === 0) px(context, '#81aaa0', left + 17, top + 20, 2, 2);
-}
-
-function drawForestBoundary(context,left,top,x,y,columns,rows) {
-  const horizontal=x>0&&x<columns-1;
-  const upper=y===0;
-  px(context,'#2c241d',left,top,40,40);
-  if (horizontal) {
-    px(context,'#533a25',left+1,top+2,38,36);
-    px(context,'#8a5b31',left+3,top+4,34,30);
-    px(context,'#b77a3b',left+4,top+5,32,5);
-    px(context,'#634329',left+3,top+14,34,3);
-    px(context,'#a66c36',left+4,top+19,32,8);
-    px(context,'#583b28',left+3,top+29,34,5);
-    px(context,'#d3984b',left+5,top+6,2,27);
-    px(context,'#d3984b',left+32,top+6,2,27);
-    if (upper) {
-      drawForestHedge(context,left,top-2,40,20,x,y);
-      px(context,'#32251c',left,top+15,40,3);
-    } else {
-      for (const [dx,dw] of [[4,5],[17,4],[30,6]]) {
-        px(context,'#2e7c36',left+dx,top-1,dw,8);
-        px(context,'#70a943',left+dx+1,top,dw-2,3);
-      }
-    }
-  } else {
-    const leftEdge=x===0;
-    drawForestHedge(context,left,top,40,40,x,y);
-    px(context,'#35271c',left+(leftEdge?17:3),top,20,40);
-    px(context,'#704627',left+(leftEdge?20:6),top+2,14,36);
-    px(context,'#a36a35',left+(leftEdge?21:7),top+3,3,33);
-    px(context,'#553821',left+(leftEdge?31:17),top+2,3,36);
-    px(context,'#c28b45',left+(leftEdge?22:8),top+5,8,2);
-    px(context,'#432e20',left+(leftEdge?21:7),top+18,13,2);
-  }
-  px(context,'#1c201a',left,top,40,2);
-}
-
-
 /**
  * Desenha piso, paredes e caixas uma única vez em um canvas auxiliar.
  * A camada só é refeita quando a string da grade muda, como após uma explosão.
  * Isso elimina centenas de fillRect repetidos em cada frame da partida.
  * A chave inclui o carregamento de arena-props.png para não fixar o desenho provisório.
  */
+const STATIC_PAINTERS = {
+  // Dentro da máquina do fliperama: labirinto de neon do VOLT BLASTER.
+  arcade: (context, grid, columns, rows) => drawArcadeStatic(context, grid, columns, rows),
+  // No alto da rede elétrica: os cabos e disjuntores são animados, o resto é fixo.
+  cat: (context, grid, columns, rows, state) => drawCatStatic(context, grid, columns, rows, state.catStage?.lines.map((line) => line.fuse)),
+  // Lago do parque: gramado, caminhos e tanques fixos; peixes, água e avisos são animados.
+  pond: (context, grid, columns, rows) => drawPondStatic(context, grid, columns, rows),
+  fair: (context, grid, columns, rows) => drawFairStatic(context, grid, columns, rows),
+  // Sala de máquinas da usina: geradores, reator, robôs e a iluminação são animados.
+  plant: (context, grid, columns, rows) => drawPlantStatic(context, grid, columns, rows),
+  // Armazém do porto à noite: contêineres, esteiras, holofotes e o guindaste são animados.
+  cargo: (context, grid, columns, rows) => drawCargoStatic(context, grid, columns, rows),
+  // Torre Ampéria: cada andar é uma camada fixa; elevador, lasers e capangas são animados.
+  core: (context, grid, columns, rows) => drawCoreStatic(context, grid, columns, rows),
+  factory: (context, grid, columns, rows) => drawFactoryStatic(context, grid, columns, rows),
+  tower: (context, grid, columns, rows) => drawTowerStatic(context, grid, columns, rows),
+  // Debaixo do cais: tábuas e caixotes fixos; a água dos poços é animada a cada quadro.
+  pier: (context, grid, columns, rows) => drawPierStatic(context, grid, columns, rows),
+  // Luta contra o Kraken: só a praia é fixa; o mar é animado a cada quadro.
+  kraken: (context, grid, columns, rows) => drawKrakenStatic(context, grid, columns, rows),
+  harbor: (context, grid, columns, rows) => drawHarborStatic(context, grid, columns, rows),
+  quarry: (context, grid, columns, rows) => drawQuarryStatic(context, grid, columns, rows),
+  // A jaula da fase 2 ocupa uma célula de toco, mas é desenhada à parte (camada animada).
+  forest: (context, grid, columns, rows, state) => drawForestStatic(context, grid, columns, rows, state.forestStage?.cage),
+};
+
+/**
+ * Devolve duas imagens: `canvas`, com o cenário, e `front`, só com as pontas dos objetos que passam por cima
+ * da casa de trás. A segunda é desenhada depois dos personagens, para esconder quem está atrás.
+ */
 function staticArenaLayer(canvas, grid, arenaType, columns, rows, width, height, state) {
   const themed = state.mapId && state.mapId !== 'original';
-  const harbor = state.mapTheme === 'harbor';
-  const forest = state.mapTheme === 'forest';
-  const quarry = state.mapTheme === 'quarry';
-  const forestArtworkReady = forest && forestGrassSprite.complete && forestGrassSprite.naturalWidth;
-  // A jaula da fase 2 ocupa uma célula de toco, mas é desenhada à parte (camada animada).
   const cageTile = state.forestStage?.cage;
-  const key = `${arenaType}:${isArenaArtReady()}:${forestArtworkReady}:${grid}:${state.mapTheme}:${state.blockColors}:${cageTile ? `${cageTile.x},${cageTile.y}` : ''}`;
+  const key = `${arenaType}:${isArenaArtReady()}:${grid}:${state.mapTheme}:${state.blockColors}:${cageTile ? `${cageTile.x},${cageTile.y}` : ''}`;
   const cached = staticArenaLayers.get(canvas);
-  if (cached?.key === key && cached.width === width && cached.height === height) {
-    return cached.canvas;
-  }
+  if (cached?.key === key && cached.width === width && cached.height === height) return cached;
 
-  const layer = canvas.ownerDocument.createElement("canvas");
-  layer.width = width;
-  layer.height = height;
-  const context = layer.getContext("2d", { alpha: false });
-  context.imageSmoothingEnabled = false;
+  const make = (options) => {
+    const layer = canvas.ownerDocument.createElement("canvas");
+    layer.width = width;
+    layer.height = height;
+    const context = layer.getContext("2d", options);
+    context.imageSmoothingEnabled = false;
+    return [layer, context];
+  };
+  const [base, context] = make({ alpha: false });
+  const [front, frontContext] = make();
+  pairLayers(context, frontContext);
   px(context, "#07111c", 0, 0, width, height);
-  if (state.mapTheme === 'arcade') {
-    // Dentro da máquina do fliperama: labirinto de neon do VOLT BLASTER.
-    drawArcadeStatic(context, grid, columns, rows);
-    staticArenaLayers.set(canvas, { key, width, height, canvas: layer });
-    return layer;
-  }
-  if (state.mapTheme === 'cat') {
-    // No alto da rede elétrica: os cabos e disjuntores são animados, o resto é fixo.
-    drawCatStatic(context, grid, columns, rows, state.catStage?.lines.map((line) => line.fuse));
-    staticArenaLayers.set(canvas, { key, width, height, canvas: layer });
-    return layer;
-  }
-  if (state.mapTheme === 'pond') {
-    // Lago do parque: gramado, caminhos e tanques fixos; peixes, água e avisos são animados.
-    drawPondStatic(context, grid, columns, rows);
-    staticArenaLayers.set(canvas, { key, width, height, canvas: layer });
-    return layer;
-  }
-  if (state.mapTheme === 'plant') {
-    // Sala de máquinas da usina: geradores, reator, robôs e a iluminação são animados.
-    drawPlantStatic(context, grid, columns, rows);
-    staticArenaLayers.set(canvas, { key, width, height, canvas: layer });
-    return layer;
-  }
-  if (state.mapTheme === 'cargo') {
-    // Armazém do porto à noite: contêineres, esteiras, holofotes e o guindaste são animados.
-    drawCargoStatic(context, grid, columns, rows);
-    staticArenaLayers.set(canvas, { key, width, height, canvas: layer });
-    return layer;
-  }
-  if (state.mapTheme === 'pier') {
-    // Debaixo do cais: tábuas e caixotes fixos; a água dos poços é animada a cada quadro.
-    drawPierStatic(context, grid, columns, rows);
-    staticArenaLayers.set(canvas, { key, width, height, canvas: layer });
-    return layer;
-  }
-  if (state.mapTheme === 'kraken') {
-    // Luta contra o Kraken: só a praia é fixa; o mar é animado a cada quadro.
-    drawKrakenStatic(context, grid, columns, rows);
-    staticArenaLayers.set(canvas, { key, width, height, canvas: layer });
-    return layer;
-  }
-  if (forest && forestGrassSprite.complete && forestGrassSprite.naturalWidth) {
-    // Use the grass sprite as one large continuous surface instead of
-    // shrinking the same square into every 40px cell.
-    context.drawImage(forestGrassSprite, 0, 0, width, height);
-    context.globalCompositeOperation = 'source-atop';
-    context.fillStyle = 'rgba(79,130,101,.30)';
-    context.fillRect(0,0,width,height);
-    context.globalCompositeOperation = 'source-over';
-  }
-
-  for (let y = 0; y < rows; y += 1) {
-    for (let x = 0; x < columns; x += 1) {
+  const paint = STATIC_PAINTERS[state.mapTheme] || state.bossArt?.paintStatic;
+  if (paint) paint(context, grid, columns, rows, state);
+  else {
+    if (!themed) floor(context, width, height, ARENA_FLOOR, "arena");
+    for (let y = 0; y < rows; y += 1) for (let x = 0; x < columns; x += 1) {
       const tile = grid[y * columns + x];
       if (tile === VOID) continue;
-      const left = x * TILE_SIZE;
-      const top = y * TILE_SIZE;
-      if (themed) {
-        drawEnergyTile(context, tile, left, top, state.mapTheme, state.blockColors?.[y * columns + x]);
-        continue;
-      }
-      if (harbor) continue;
-      if (quarry) {
-        drawQuarryFloor(context, left, top, x, y);
-        continue;
-      }
-      if (forest) {
-        if (!forestGrassSprite.complete || !forestGrassSprite.naturalWidth) drawForestFloor(context, left, top, x, y);
-      }
-      else drawFloor(context, left, top, x, y);
-      if (forest) continue;
-      if (tile === WALL) drawWall(context, left, top, isArenaBoundary(arenaType, x, y));
-      else if (tile === CRATE) drawCrate(context, left, top);
-    }
-  }
-
-  if (harbor) drawHarborStatic(context, grid, columns, rows);
-
-  if (quarry) {
-    // Bordas primeiro; pilares e rochas de cima para baixo, para o topo de uma
-    // pedra não ser coberto pela de trás.
-    for (let y = 0; y < rows; y += 1) {
-      for (let x = 0; x < columns; x += 1) {
-        const tile = grid[y * columns + x];
-        const left = x * TILE_SIZE, top = y * TILE_SIZE;
-        if (tile === WALL && isArenaBoundary(arenaType, x, y)) drawQuarryBoundary(context, left, top, x, y);
-        else if (tile === WALL) drawQuarryPillar(context, left, top, x, y);
-        else if (tile === CRATE) drawQuarryRock(context, left, top, x, y);
-      }
-    }
-  }
-
-  if (forest) {
-    drawForestGroundDetails(context, grid, columns, rows);
-    for (let y = 0; y < rows; y += 1) {
-      for (let x = 0; x < columns; x += 1) {
-        const tile = grid[y * columns + x];
-        if (tile === WALL) {
-          if (isArenaBoundary(arenaType, x, y)) drawForestBoundary(context,x*TILE_SIZE,y*TILE_SIZE,x,y,columns,rows);
-          else drawForestPillar(context,x*TILE_SIZE,y*TILE_SIZE,x,y);
-        } else if (tile === CRATE && !(cageTile?.x === x && cageTile?.y === y)) drawForestStump(context,x*TILE_SIZE,y*TILE_SIZE,x,y);
-      }
-    }
-  }
-
-  staticArenaLayers.set(canvas, { key, width, height, canvas: layer });
-  return layer;
-}
-
-function drawHarborWater(context, grid, columns, rows, animationTime) {
-  const frame = harborWaterFrames[Math.floor(animationTime * 12) % harborWaterFrames.length];
-  for (let y = 0; y < rows; y += 1) {
-    for (let x = 0; x < columns; x += 1) {
-      if (grid[y * columns + x] !== VOID) continue;
       const left = x * TILE_SIZE, top = y * TILE_SIZE;
-      if (frame.complete && frame.naturalWidth) context.drawImage(frame, left, top, TILE_SIZE, TILE_SIZE);
-      else {
-        px(context, '#0875bd', left, top, TILE_SIZE, TILE_SIZE);
-        px(context, '#33c9ef', left + 5, top + 8, 8, 2);
-        px(context, '#07518f', left + 20, top + 25, 10, 2);
-      }
+      if (themed) { drawEnergyTile(context, tile, left, top, state.mapTheme, state.blockColors?.[y * columns + x]); continue; }
+      if (tile !== WALL && tile !== CRATE) continue;
+      px(context, 'rgba(6,4,20,.32)', left + 3, top + 36, 37, 8);
+      if (tile === WALL) drawWall(context, left, top, isArenaBoundary(arenaType, x, y));
+      else drawCrate(context, left, top);
     }
   }
+  const entry = { key, width, height, canvas: base, front };
+  staticArenaLayers.set(canvas, entry);
+  return entry;
 }
 
-const POWERUP_COLORS = {
-  fire: ["#327cbb", "#b5faff"], bomb: ["#776dff", "#dad5ff"], speed: ["#26d7f2", "#c8ff50"],
-  remote: ["#ff4f7d", "#ffe45c"], glove: ["#ff79b8", "#fff0f7"], kick: ["#f2b43d", "#fff173"],
-  bombPass: ["#7774a8", "#8ff4ff"], blockPass: ["#b76b3e", "#f2b35e"], suit: ["#55dff7", "#ecffff"],
-  fullFire: ["#7859d0", "#b5faff"],
+const POWERUP_RAMPS = {
+  fire: R.blue, bomb: R.purple, speed: R.teal, remote: R.red, glove: R.pink, kick: R.brass,
+  bombPass: R.slate, blockPass: R.copper, suit: R.cyan, fullFire: R.purple,
 };
+/** Desenho de cada item dentro da cápsula (o centro da cápsula é 20,18). */
+const POWERUP_ART = {
+  fire: (s, ramp = R.cyan) => { s.poly([[22, 7], [12, 20], [18, 20], [15, 29], [28, 15], [21, 15], [25, 7]], ramp, (x, y) => 0.98 - (y - 7) / 40); },
+  fullFire: (s) => { s.ball(20, 18, 10, 10, R.pink, { shine: false, bias: -0.1 }); POWERUP_ART.fire(s, R.gold); },
+  speed: (s) => {
+    s.ball(14, 26, 2.6, 2.6, R.gold).ball(25, 26, 2.6, 2.6, R.gold);
+    s.poly([[11, 9], [19, 9], [20, 16], [29, 18], [30, 23], [10, 23]], R.white, (x, y) => 0.95 - (x - 10) / 50 - (y - 9) / 40); s.rect(10, 21, 20, 2, R.red[3]).line(20, 13, 17, 14, R.red[3]).line(21, 16, 18, 17, R.red[3]);
+  },
+  remote: (s) => {
+    s.limb(24, 12, 1, 28, 5, 1, R.steel); s.ball(28, 5, 2.2, 2.2, R.gold); s.slab(12, 10, 16, 20, R.iron, { r: 4, light: 0.5 });
+    s.slab(15, 13, 10, 4, R.moss, { r: 1, light: 0.8 }); s.ball(20, 23, 4, 4, R.red);
+  },
+  glove: (s) => {
+    s.slab(14, 24, 13, 6, R.gold, { r: 2, light: 0.7 }); s.limb(12, 20, 3, 14, 15, 3, R.white); s.ball(21, 17, 8.5, 8, R.white);
+    for (const x of [18, 22, 26]) s.line(x, 9 + Math.abs(22 - x) / 2, x, 13, R.white[1]);
+  },
+  kick: (s) => {
+    s.poly([[13, 7], [22, 7], [22, 17], [30, 19], [31, 26], [12, 26]], R.red, (x, y) => 0.88 - (x - 12) / 40 - (y - 7) / 50); s.slab(11, 25, 21, 4, R.iron, { r: 1, light: 0.5 }); s.rect(13, 9, 9, 2, R.cream[4]);
+    for (const [x, y] of [[6, 14], [5, 19], [7, 24]]) s.line(x, y, x + 3, y, "#ffffff");
+  },
+  blockPass: (s) => {
+    s.block(9, 8, 14, 21, R.copper, { top: 7, r: 2 }); s.line(10, 20, 22, 20, R.copper[0]).line(16, 16, 16, 20, R.copper[0]);
+    s.poly([[17, 16], [25, 16], [25, 11], [33, 19], [25, 27], [25, 22], [17, 22]], R.moss, 0.84);
+  },
+  suit: (s) => {
+    s.poly([[20, 6], [31, 10], [30, 20], [20, 31], [10, 20], [9, 10]], R.white, (x, y) => (x < 20 ? 0.95 : 0.66) - (y - 6) / 70);
+    s.poly([[20, 10], [27, 12.5], [26.5, 19], [20, 26.5], [13.5, 19], [13, 12.5]], R.blue, (x, y) => (x < 20 ? 0.8 : 0.56), { out: null }); s.poly([[21, 11], [16, 19], [19, 19], [18, 25], [24, 16], [21, 16]], R.gold, 0.85, { out: null });
+  },
+};
+const powerupPiece = (type) => sculpt(`powerup:${type}`, 40, 40, (s) => {
+  const ramp = POWERUP_RAMPS[type] || R.blue;
+  // Cápsula de vidro com aro de metal, para o item saltar do chão.
+  s.slab(4, 2, 32, 32, R.steel, { r: 9, light: 0.72, fall: 0.4 });
+  s.slab(7, 5, 26, 26, ramp, { r: 7, light: 0.34, fall: -0.3, out: ramp[0] });
+  POWERUP_ART[type]?.(s);
+  s.line(9, 12, 9, 9, ramp[5]).line(9, 9, 13, 7, "#ffffff"); s.px(30, 27, ramp[5]).px(29, 28, ramp[5]);
+});
 
 function drawPowerup(context, powerup, animationTime) {
   const left = powerup.x * TILE_SIZE;
   const top = powerup.y * TILE_SIZE + Math.round(Math.sin(animationTime * 5 + powerup.id) * 2);
-  const [main, light] = POWERUP_COLORS[powerup.type] || POWERUP_COLORS.fire;
-  const pulse = Math.floor(animationTime * 8 + powerup.id) % 2;
-  px(context, "rgba(0,0,0,.38)", left + 8, top + 31, 25, 4);
-  px(context, "#090c18", left + 5, top + 5, 30, 29);
-  px(context, pulse ? "#4b3d74" : "#332a55", left + 7, top + 7, 26, 25);
-  px(context, main, left + 9, top + 9, 22, 21);
-  px(context, light, left + 11, top + 10, 18, 3);
-  px(context, "rgba(8,10,20,.4)", left + 11, top + 27, 18, 2);
-
-  if (powerup.type === "fire" || powerup.type === "fullFire") {
-    px(context, "#e4ffff", left + 20, top + 13, 6, 5);
-    px(context, "#65f5ff", left + 16, top + 17, 8, 5);
-    px(context, "#e4ffff", left + 19, top + 21, 5, 4);
-    px(context, "#65f5ff", left + 16, top + 25, 5, 4);
-    if (powerup.type === "fullFire") px(context, "#ffffff", left + 12, top + 12, 4, 4);
-  } else if (powerup.type === "bomb" || powerup.type === "bombPass") {
-    drawCharge(context, left + 20, top + 21, false, true);
-    if (powerup.type === "bombPass") {
-      px(context, "#ecffff", left + 10, top + 19, 4, 4);
-      px(context, "#ecffff", left + 27, top + 19, 4, 4);
-    }
-  } else if (powerup.type === "speed") {
-    px(context, "#071522", left + 12, top + 22, 17, 6);
-    px(context, "#f4ffff", left + 14, top + 16, 9, 8);
-    px(context, "#c8ff50", left + 22, top + 20, 7, 5);
-    px(context, "#071522", left + 15, top + 28, 4, 3);
-    px(context, "#071522", left + 25, top + 28, 4, 3);
-  } else if (powerup.type === "remote") {
-    px(context, "#151627", left + 13, top + 13, 14, 16);
-    px(context, "#f4f2ff", left + 15, top + 15, 10, 4);
-    px(context, "#ff365f", left + 17, top + 22, 6, 5);
-    px(context, "#ffe45c", left + 24, top + 11, 3, 4);
-  } else if (powerup.type === "glove") {
-    px(context, "#7e244e", left + 13, top + 18, 15, 10);
-    px(context, "#fff0f7", left + 15, top + 14, 4, 9);
-    px(context, "#fff0f7", left + 20, top + 13, 4, 10);
-    px(context, "#fff0f7", left + 25, top + 16, 4, 9);
-  } else if (powerup.type === "kick") {
-    px(context, "#3e2630", left + 13, top + 14, 8, 13);
-    px(context, "#fff173", left + 16, top + 15, 7, 10);
-    px(context, "#fff173", left + 21, top + 22, 9, 6);
-    px(context, "#3e2630", left + 13, top + 27, 17, 3);
-  } else if (powerup.type === "blockPass") {
-    px(context, "#542719", left + 12, top + 14, 17, 15);
-    px(context, "#ffd174", left + 14, top + 16, 5, 11);
-    px(context, "#ffd174", left + 23, top + 16, 4, 11);
-    px(context, "#33223a", left + 19, top + 19, 4, 8);
-  } else if (powerup.type === "suit") {
-    px(context, "#ecffff", left + 13, top + 13, 14, 5);
-    px(context, "#166a9e", left + 14, top + 18, 12, 8);
-    px(context, "#ecffff", left + 17, top + 18, 6, 10);
-    px(context, "#166a9e", left + 19, top + 20, 3, 5);
+  const { type } = powerup;
+  castShadow(context, left + 21, powerup.y * TILE_SIZE + 35, 14 - (powerup.y * TILE_SIZE - top) * 0.6, 4, 0.36);
+  powerupPiece(type).draw(context, left, top);
+  if (type === "bomb" || type === "bombPass") {
+    drawCharge(context, left + 20, top + 18, false, true);
+    if (type === "bombPass") for (const [x, flip] of [[8, -1], [32, 1]]) for (let i = 0; i < 3; i += 1) px(context, "#e8ffff", left + x - (flip > 0 ? i : -i), top + 16 - 2 + i, 1, 5 - i * 2 + (i === 2 ? 0 : 0) || 1);
   }
+  // Reflexo que corre pela cápsula de tempos em tempos.
+  const sweep = Math.floor(animationTime * 26 + powerup.id * 17) % 90;
+  if (sweep < 26) for (let i = 0; i < 8; i += 1) { const x = 7 + sweep - i; if (x > 7 && x < 32) px(context, "rgba(255,255,255,.45)", left + x, top + 9 + i * 2, 2, 2); }
 }
 
 // Desenha a miniatura exatamente com os mesmos pixels usados na arena.
@@ -416,7 +261,7 @@ function drawBomb(context, bomb, animationTime) {
   const x = Math.round((bombX + 0.5) * TILE_SIZE);
   const y = Math.round((bombY + 0.5) * TILE_SIZE - arc);
   const alert = bomb.fuse < 0.7 && Math.floor(animationTime * 12) % 2 === 0;
-  px(context, "rgba(0,0,0,.35)", x - 12, y + 12, 27, 5);
+  castShadow(context, x + 1, y + arc + 14, 14 - arc / 14, 4, 0.36);
   drawCharge(context, x, y, alert);
 }
 
@@ -471,6 +316,20 @@ function drawKnockedOutPlayer(context, player, palette, mapTheme) {
  drawCyborg(context,0,0,palette,{mood:'crying'}); context.restore();
 }
 
+/** Bolha de proteção: película de energia com brilho e faíscas dando a volta. */
+function drawShieldBubble(context, x, y, time) {
+  const image = sculpt("shield-bubble", 60, 64, (s) => {
+    const ring = (rx, ry, color) => { for (let i = 0; i < 260; i += 1) { const a = (i / 260) * Math.PI * 2; s.px(30 + Math.cos(a) * rx, 32 + Math.sin(a) * ry, color); } };
+    ring(26, 28, R.cyan[2]); ring(25, 27, R.cyan[3]); ring(24, 26, "rgba(124,246,255,.5)");
+    for (let i = 0; i < 26; i += 1) { const a = Math.PI * (1.06 + i / 60); s.px(30 + Math.cos(a) * 21, 32 + Math.sin(a) * 23, "#ffffff").px(30 + Math.cos(a) * 20, 32 + Math.sin(a) * 22, R.cyan[5]); }
+  });
+  const alpha = context.globalAlpha;
+  context.globalAlpha = 0.7 + Math.sin(time * 9) * 0.2;
+  image.draw(context, x - 30, y - 32);
+  context.globalAlpha = alpha;
+  for (let i = 0; i < 3; i += 1) { const a = time * 4 + i * 2.1, sx = x + Math.cos(a) * 25, sy = y + Math.sin(a) * 27; px(context, R.cyan[3], sx - 2, sy, 5, 1); px(context, R.cyan[3], sx, sy - 2, 1, 5); px(context, "#ffffff", sx, sy, 1, 1); }
+}
+
 function drawPlayer(context, player, palette, animationTime, mapTheme) {
   if (!player.alive && !player.edgeActive) {
     drawKnockedOutPlayer(context, player, palette, mapTheme);
@@ -481,27 +340,16 @@ function drawPlayer(context, player, palette, animationTime, mapTheme) {
   const x = Math.round(player.x);
   const y = Math.round(player.y);
   if (player.protected) {
-    const pulse = 18 + Math.sin(animationTime * 8 + player.slot) * 2;
-    context.strokeStyle = Math.floor(animationTime * 10) % 2 ? "#7ff9ff" : "#f4ffff";
-    context.lineWidth = 3;
-    context.globalAlpha = 0.72;
-    context.beginPath();
-    context.arc(x, y - 4, pulse, 0, Math.PI * 2);
-    context.stroke();
-    context.globalAlpha = 1;
+    drawShieldBubble(context, x, y - 8, animationTime);
   }
 
   const harborBot = mapTheme === 'harbor' && player.kind === 'bot';
-  if (!harborBot) px(context, "rgba(0,0,0,.42)", x - 13, y + 12, 26, 5);
+  if (!harborBot) castShadow(context, x, y + 15, 14, 4, 0.4);
 
   if (harborBot) drawHarborRobot(context, x, y, player.slot, motion, animationTime);
   else drawCyborg(context, x, y, palette, motion);
   if (player.edgeActive) {
-    context.strokeStyle = "#55dff7";
-    context.lineWidth = 2;
-    context.globalAlpha = 0.85;
-    context.strokeRect(x - 15, y - 17, 30, 30);
-    context.globalAlpha = 1;
+    drawShieldBubble(context, x, y - 8, animationTime);
   }
 
   context.fillStyle = "#f7f3ff";
@@ -631,13 +479,10 @@ export function renderGame(canvas, state) {
   const animationTime = performance.now() / 1000;
   context.imageSmoothingEnabled = false;
   context.clearRect(0, 0, width, height);
-  context.drawImage(
-    staticArenaLayer(canvas, grid, state.arenaType, columns, rows, width, height, state),
-    0,
-    0,
-  );
+  const { canvas: scenery, front } = staticArenaLayer(canvas, grid, state.arenaType, columns, rows, width, height, state);
+  context.drawImage(scenery, 0, 0);
   if (state.mapTheme === 'harbor') {
-    drawHarborWater(context, grid, columns, rows, animationTime);
+    drawWater(context, grid, columns, rows, prefersReducedMotion() ? 0 : animationTime);
     drawHarborWaterDetails(context, grid, columns, rows, prefersReducedMotion() ? 0 : animationTime);
   }
   const pierStage = state.pierStage;
@@ -646,10 +491,21 @@ export function renderGame(canvas, state) {
   if (catStage) drawCatFloor(context, catStage, animationTime);
   const pondStage = state.pondStage;
   if (pondStage) drawPondFloor(context, grid, columns, rows, pondStage, animationTime, { reducedMotion: prefersReducedMotion() });
+  const fairStage = state.fairStage;
+  if (fairStage) drawFairFloor(context, fairStage, animationTime);
   const plantStage = state.plantStage;
   if (plantStage) drawPlantFloor(context, grid, columns, rows, plantStage, animationTime, { reducedMotion: prefersReducedMotion() });
   const cargoStage = state.cargoStage;
   if (cargoStage) drawCargoFloor(context, cargoStage, animationTime, { reducedMotion: prefersReducedMotion() });
+  const towerStage = state.towerStage;
+  if (towerStage) drawTowerFloor(context, towerStage, animationTime, { reducedMotion: prefersReducedMotion() });
+  const coreStage = state.coreStage;
+  if (coreStage) drawCoreFloor(context, coreStage, animationTime, { reducedMotion: prefersReducedMotion() });
+  const factoryStage = state.factoryStage;
+  if (factoryStage) drawFactoryFloor(context, factoryStage, animationTime, { reducedMotion: prefersReducedMotion() });
+  // Batalha final: cada arena traz o próprio desenho (`bossArt`), com o mesmo contrato das outras fases.
+  const { bossArt, bossView } = state;
+  bossArt?.drawFloor(context, bossView, animationTime, { grid, columns, rows, reducedMotion: prefersReducedMotion() });
   const krakenStage = state.krakenStage;
   if (krakenStage) {
     let waterRows = 0;
@@ -665,35 +521,61 @@ export function renderGame(canvas, state) {
   for (const blast of state.blasts || []) drawBlast(context, blast, animationTime, liveDischargeKeys);
   for (const bomb of state.bombs || []) drawBomb(context, bomb, animationTime);
   const forestStage = state.forestStage;
-  if (forestStage?.cage) drawCaptainCage(context, forestStage.cage, animationTime);
   for (const reward of state.quarryStage?.rewards || []) drawReward(context, reward, animationTime);
   if (state.arcadeStage) drawArcadeEntities(context, state.arcadeStage, animationTime);
-  for (const player of state.players || []) drawPlayer(context, player, CHARACTER_PALETTES[player.slot] || CHARACTER_PALETTES[0], animationTime, state.mapTheme);
-  for (const enemy of forestStage?.enemies || []) drawForestInsect(context, enemy, animationTime);
+  // Quem está mais embaixo na tela está mais perto: personagens e inimigos são pintados de trás para a frente.
+  const cast = (state.players || []).map((player) => ({ y: player.y, draw: () => drawPlayer(context, player, CHARACTER_PALETTES[player.slot] || CHARACTER_PALETTES[0], animationTime, state.mapTheme) }));
+  for (const enemy of forestStage?.enemies || []) cast.push({ y: enemy.y, draw: () => drawForestInsect(context, enemy, animationTime) });
+  if (forestStage?.cage) cast.push({ y: (forestStage.cage.y + 0.5) * TILE_SIZE, draw: () => drawCaptainCage(context, forestStage.cage, animationTime) });
+  for (const golem of state.quarryStage?.golems || []) cast.push({ y: golem.y, draw: () => drawGolem(context, golem, animationTime) });
+  const drawCast = () => { for (const actor of cast.sort((a, b) => a.y - b.y)) actor.draw(); };
+  // Pontas de caixas e pedras que escondem quem está atrás.
+  const drawFront = () => context.drawImage(front, 0, 0);
+  // Nestas fases o jogador entra na fila de profundidade da própria fase, junto com os inimigos dela.
+  const depth = { heroY: state.players?.[0]?.y ?? 0, grid, columns, rows, drawHero: drawCast, drawFront };
+  const ownDepth = bossArt || factoryStage || coreStage || towerStage || pierStage || catStage || pondStage || fairStage || plantStage || cargoStage;
+  if (!ownDepth) { drawCast(); drawFront(); }
   if (krakenStage) drawKrakenFront(context, krakenStage, animationTime);
   if (pierStage) {
-    drawPierEntities(context, pierStage, animationTime);
+    drawPierEntities(context, pierStage, animationTime, depth);
     drawPierAmbience(context, width, height, animationTime, { reducedMotion: prefersReducedMotion() });
   }
   if (catStage) {
-    drawCatEntities(context, catStage, animationTime);
+    drawCatEntities(context, catStage, animationTime, depth);
     drawCatAmbience(context, width, height, animationTime, catStage, { reducedMotion: prefersReducedMotion() });
   }
   if (pondStage) {
-    drawPondEntities(context, pondStage, animationTime);
+    drawPondEntities(context, pondStage, animationTime, depth);
     drawPondAmbience(context, width, height, animationTime, pondStage, { reducedMotion: prefersReducedMotion() });
   }
+  if (fairStage) {
+    drawFairEntities(context, fairStage, animationTime, depth);
+    drawFairAmbience(context, width, height, animationTime, fairStage, { reducedMotion: prefersReducedMotion() });
+  }
   if (plantStage) {
-    drawPlantEntities(context, plantStage, animationTime);
+    drawPlantEntities(context, plantStage, animationTime, depth);
     drawPlantAmbience(context, width, height, animationTime, plantStage, { reducedMotion: prefersReducedMotion() });
   }
   if (cargoStage) {
-    drawCargoEntities(context, cargoStage, animationTime);
+    drawCargoEntities(context, cargoStage, animationTime, depth);
     drawCargoAmbience(context, width, height, animationTime, cargoStage, { reducedMotion: prefersReducedMotion() });
   }
+  if (towerStage) {
+    drawTowerEntities(context, towerStage, animationTime, depth);
+    drawTowerAmbience(context, width, height, animationTime, towerStage, { reducedMotion: prefersReducedMotion() });
+  }
+  if (coreStage) {
+    drawCoreEntities(context, coreStage, animationTime, depth);
+    drawCoreAmbience(context, width, height, animationTime, coreStage, { reducedMotion: prefersReducedMotion() });
+  }
+  if (factoryStage) {
+    drawFactoryEntities(context, factoryStage, animationTime, depth);
+    drawFactoryAmbience(context, width, height, animationTime, factoryStage, { reducedMotion: prefersReducedMotion() });
+  }
+  bossArt?.drawEntities(context, bossView, animationTime, depth);
+  bossArt?.drawAmbience?.(context, width, height, animationTime, bossView, { reducedMotion: prefersReducedMotion() });
   const quarryStage = state.quarryStage;
   if (quarryStage) {
-    for (const golem of quarryStage.golems) drawGolem(context, golem, animationTime);
     for (const pebble of quarryStage.pebbles) drawPebble(context, pebble, animationTime);
     drawQuarryAmbience(context, width, height, animationTime, { reducedMotion: prefersReducedMotion() });
   }

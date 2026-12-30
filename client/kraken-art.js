@@ -3,9 +3,13 @@
 // os tentáculos (erguidos, golpeando, caídos e recolhendo), tinta e ondas.
 import { TILE_SIZE, VOID, WALL } from "../shared/constants.js";
 import { PIXEL_ICONS } from "./components/pixel-icons.js";
+import { disc, iconPiece, orb, smoke, sparks, tube, warnTile } from "./fx.js";
+import { questMark } from "./people.js";
+import { boulder, dirtFloor, floor, place, waterFrame } from "./props.js";
+import { INK, R, castShadow, sculpt, solid } from "./sculpt.js";
 
 const T = TILE_SIZE;
-const OUTLINE = "#14061f";
+const OUTLINE = INK;
 
 const px = (context, color, x, y, width, height) => {
   context.fillStyle = color;
@@ -17,8 +21,8 @@ function hash(x, y) {
   return value - Math.floor(value);
 }
 
-/** Elipse cheia desenhada em faixas de `step` pixels, para o visual de pixel art. */
-export function pixelEllipse(context, cx, cy, rx, ry, color, step = 2) {
+/** Elipse cheia desenhada em faixas de pixel. */
+export function pixelEllipse(context, cx, cy, rx, ry, color, step = 1) {
   if (rx <= 0 || ry <= 0) return;
   context.fillStyle = color;
   for (let dy = -ry; dy < ry; dy += step) {
@@ -31,126 +35,105 @@ export function pixelEllipse(context, cx, cy, rx, ry, color, step = 2) {
 
 // ---------------------------------------------------------------- Praia (camada estática)
 
-const SAND = ["#c9a46a", "#c39d63", "#cfab72", "#bf9a60"];
-
-function drawSandTile(context, left, top, x, y, row) {
-  px(context, SAND[Math.floor(hash(x, y) * SAND.length)], left, top, T, T);
-  for (let i = 0; i < 7; i += 1) {
-    const sx = left + Math.floor(hash(x * 3 + i, y * 7) * 38);
-    const sy = top + Math.floor(hash(x * 5, y * 3 + i) * 38);
-    px(context, i % 3 ? "#a9844f" : "#e8cd92", sx, sy, 2, 2);
-  }
-  // Areia molhada perto da água.
-  if (row === 0) {
-    px(context, "#8f7a55", left, top, T, 9);
-    px(context, "#a58b5e", left, top + 9, T, 4);
-    px(context, "#b79a68", left, top + 13, T, 2);
-  } else if (row === 1) px(context, "rgba(120,96,60,.18)", left, top, T, 6);
-  // Conchas e estrelas-do-mar aqui e ali.
-  const detail = hash(x * 13 + 1, y * 17 + 3);
-  if (detail > 0.9) {
-    px(context, "#ff8f6b", left + 16, top + 18, 6, 2);
-    px(context, "#ff8f6b", left + 18, top + 15, 2, 8);
-    px(context, "#ffb79b", left + 18, top + 18, 2, 2);
-  } else if (detail > 0.82) {
-    px(context, "#f4ecd6", left + 22, top + 24, 6, 4);
-    px(context, "#d8c8a8", left + 23, top + 27, 4, 1);
-  }
-}
-
-function drawBoulder(context, left, top, seed, { small = false } = {}) {
-  const cx = left + T / 2, cy = top + T / 2 + (small ? 4 : 2);
-  const rx = small ? 15 : 19, ry = small ? 12 : 17;
-  pixelEllipse(context, cx + 3, cy + 6, rx, ry * 0.5, "rgba(20,10,20,.35)");
-  pixelEllipse(context, cx, cy, rx + 2, ry + 2, OUTLINE);
-  pixelEllipse(context, cx, cy, rx, ry, "#4a5468");
-  pixelEllipse(context, cx - 3, cy - 4, rx * 0.7, ry * 0.6, "#647089");
-  pixelEllipse(context, cx - 6, cy - 8, rx * 0.3, ry * 0.25, "#8f9cb4");
-  // Algas e um cristal elétrico preso na pedra.
-  px(context, "#2f8a63", cx - rx + 2, cy + ry - 6, 8, 4);
-  px(context, "#46b07f", cx - rx + 4, cy + ry - 8, 3, 3);
-  if (seed % 2) {
-    px(context, OUTLINE, cx + 5, cy - 9, 6, 10);
-    px(context, "#4ff3ff", cx + 6, cy - 8, 4, 8);
-    px(context, "#d8ffff", cx + 6, cy - 8, 2, 3);
-  }
-}
+const BEACH = dirtFloor(R.sand, { seed: 6, light: 0.62, pebbles: 0.5, ripple: 0.12 });
+const SHORE_ROCK = ["#1c1c40", "#2e3260", "#465080", "#6474a0", "#94a6c4", "#d6e4ea"];
+const shoreRock = (variant) => boulder(`shore:${variant}`, SHORE_ROCK, { seed: 60 + variant * 4, moss: variant % 2 ? null : ["#0f3a44", "#16595a", "#1f7a6a", "#38a07c", "#70c890", "#b8f0b0"], crystal: variant === 1 ? R.cyan : null, size: variant === 3 ? 0.86 : 1 });
+const shells = (kind) => sculpt(`shore-detail:${kind}`, 24, 22, (s) => {
+  if (kind === 0) { const p = []; for (let i = 0; i < 10; i += 1) { const a = -Math.PI / 2 + (i * Math.PI) / 5, r = i % 2 ? 4 : 10; p.push([12 + Math.cos(a) * r, 11 + Math.sin(a) * r]); } s.poly(p, R.red, (x, y) => 0.9 - (x + y) / 60); for (const [x, y] of [[12, 6], [8, 10], [16, 10], [10, 15], [14, 15], [12, 11]]) s.px(x, y, R.red[5]); }
+  else if (kind === 1) { s.shape(3, 3, 21, 18, (x, y) => ((x - 12) / 9) ** 2 + ((y - 17) / 13) ** 2 <= 1 && y < 17, (x) => 0.95 - (x - 3) / 40, R.cream); for (const dx of [-5, -2, 2, 5]) s.line(12 + dx * 0.3, 16, 12 + dx, 6, R.cream[1]); s.rect(9, 16, 6, 3, R.cream[2]); }
+  else { s.limb(3, 17, 1.6, 20, 12, 1.4, R.bark); s.limb(12, 14, 1.2, 15, 7, 1, R.bark); }
+});
 
 export function drawKrakenStatic(context, grid, columns, rows) {
-  let firstLand = rows;
-  for (let y = 0; y < rows; y += 1) if (grid[y * columns + 1] !== VOID) { firstLand = Math.min(firstLand, y); }
-  for (let y = firstLand; y < rows; y += 1) {
-    for (let x = 0; x < columns; x += 1) {
-      if (grid[y * columns + x] === VOID) continue;
-      drawSandTile(context, x * T, y * T, x, y, y - firstLand);
-    }
-  }
-  // Rochas: bordas da praia e pedregulhos no meio.
-  for (let y = firstLand; y < rows; y += 1) {
-    for (let x = 0; x < columns; x += 1) {
-      if (grid[y * columns + x] !== WALL) continue;
-      const border = x === 0 || x === columns - 1 || y === rows - 1;
-      drawBoulder(context, x * T, y * T, x * 7 + y, { small: border && hash(x, y) > 0.5 });
-    }
-  }
+  let first = rows;
+  for (let y = 0; y < rows; y += 1) if (grid[y * columns + 1] !== VOID) first = Math.min(first, y);
+  const shore = first * T;
+  // Areia molhada e escura perto do mar, com a linha da maré ondulada; ondulações do vento mais acima.
+  floor(context, columns * T, rows * T, (x, y) => {
+    if (y < shore) return null;
+    const edge = y - shore + Math.sin(x * 0.045) * 4 + Math.sin(x * 0.11 + 2) * 2.5;
+    if (edge < 13) return ["#6a4a58", "#80604f", "#8c6c58"][Math.floor(hash(x >> 2, y >> 1) * 2.2)];
+    if (edge < 15) return R.sand[5];
+    return edge < 24 ? R.sand[(x + y) % 5 ? 1 : 2] : BEACH(x, y);
+  }, "kraken-beach");
+  for (let y = first + 1; y < rows - 1; y += 1) for (let x = 1; x < columns - 1; x += 1) { const roll = hash(x * 13 + 1, y * 17 + 3); if (roll > 0.8) shells(Math.floor(roll * 97) % 3).draw(context, x * T + 8, y * T + 12); }
+  const each = (paint) => { for (let y = first; y < rows; y += 1) for (let x = 0; x < columns; x += 1) if (grid[y * columns + x] === WALL) paint(x * T, y * T, x, y); };
+  each((left, top) => castShadow(context, left + 24, top + 35, 23, 7, 0.34));
+  each((left, top, x, y) => place(context, shoreRock(Math.floor(hash(x * 3, y * 5) * 4)), left, top));
+  // A fileira de baixo ganha uma segunda linha de pedras, fechando a praia.
+  for (let x = 0; x < columns - 1; x += 1) shoreRock((x * 7) % 4).draw(context, x * T + 16, rows * T - 54);
 }
 
 // ---------------------------------------------------------------- Mar animado
 
+const STORM = ["#071640", "#0b2660", "#103c82", "#1a5ca4", "#3a90cc", "#b4f0ff"];
 export function drawKrakenWater(context, columns, waterRows, time) {
-  const width = columns * T, height = waterRows * T;
-  const bands = ["#06264a", "#073058", "#093a68", "#0b4679", "#0e548a"];
-  const bandHeight = height / bands.length;
-  bands.forEach((color, index) => px(context, color, 0, index * bandHeight, width, bandHeight + 1));
-  // Ondulações que correm de lado.
-  for (let row = 0; row < 14; row += 1) {
-    const y = 8 + row * (height - 16) / 14;
-    const speed = 10 + (row % 3) * 6;
-    for (let i = 0; i < 6; i += 1) {
-      const x = ((i * 97 + row * 41 + time * speed * (row % 2 ? 1 : -1)) % (width + 40) + width + 40) % (width + 40) - 20;
-      const wobble = Math.round(Math.sin(time * 2 + i + row) * 1.5);
-      px(context, row > 9 ? "#2a86c2" : "#1a6aa6", x, y + wobble, 10 + (i % 3) * 4, 2);
-      if (i % 2) px(context, "#5fc0ec", x + 3, y + wobble - 1, 3, 1);
+  const width = columns * T, height = waterRows * T, frame = Math.floor(time * 7) % 8;
+  waterFrame(width, height, frame, { ramp: STORM, seed: 9, light: 0.4, scale: 1.5 }).draw(context, 0, 0);
+  // O fundo do mar escurece para cima.
+  for (let i = 0; i < 6; i += 1) px(context, "rgba(5,8,44,.13)", 0, 0, width, height - 40 - i * 26);
+  // Cristas das ondas correndo de lado, maiores perto da praia.
+  for (let row = 0; row < 7; row += 1) {
+    const y = 20 + row * (height - 40) / 7, dir = row % 2 ? 1 : -1, size = 14 + row * 3;
+    for (let i = 0; i < 5; i += 1) {
+      const span = width + 80, x = ((i * 121 + row * 47 + time * (9 + row * 2) * dir) % span + span) % span - 40, wobble = Math.sin(time * 2 + i + row) * 2;
+      sculpt(`wave-crest:${size}`, size * 2, 8, (s) => { for (let k = 0; k < size * 2; k += 1) { const h = Math.sin((k / (size * 2)) * Math.PI), top = 6 - h * 5; s.px(k, top, h > 0.5 ? "#e8fbff" : STORM[4]).px(k, top + 1, STORM[4]); if (h > 0.6) s.px(k, top + 2, STORM[3]); } }).draw(context, x, y + wobble);
     }
   }
   // Brilhos elétricos na água.
-  for (let i = 0; i < 10; i += 1) {
-    const phase = (time * 0.7 + i * 0.37) % 1;
-    if (phase > 0.25) continue;
-    const x = hash(i, Math.floor(time * 0.7 + i * 0.37)) * width;
-    const y = 10 + hash(i + 9, Math.floor(time * 0.7 + i * 0.37)) * (height - 30);
-    px(context, "#bffcff", x, y, 2, 2);
-    px(context, "#4ff3ff", x - 2, y + 2, 6, 1);
+  for (let i = 0; i < 6; i += 1) {
+    const beat = time * 0.7 + i * 0.37, phase = beat % 1;
+    if (phase < 0.25) sparks(context, hash(i, Math.floor(beat)) * width, 14 + hash(i + 9, Math.floor(beat)) * (height - 40), time + i, { amount: 1, radius: 3, color: R.cyan[3] });
   }
-  // Espuma batendo na areia.
-  for (let x = 0; x < width; x += 4) {
-    const swell = Math.sin(time * 2.2 + x * 0.05) * 2.5 + Math.sin(time * 1.3 + x * 0.11) * 1.5;
-    const y = height - 5 + swell;
-    px(context, "rgba(230,250,255,.85)", x, y, 4, 3);
-    if ((x / 4 + Math.floor(time * 3)) % 5 === 0) px(context, "#ffffff", x, y - 2, 3, 2);
+  // Espuma batendo na areia, em duas camadas.
+  for (let x = 0; x < width; x += 2) {
+    const swell = Math.sin(time * 2.2 + x * 0.05) * 3 + Math.sin(time * 1.3 + x * 0.11) * 2, y = height - 6 + swell;
+    px(context, "rgba(120,210,240,.55)", x, y - 5 - Math.sin(x * 0.2 + time) * 1.5, 2, 2); px(context, "#eefcff", x, y, 2, 3); px(context, "rgba(90,60,80,.3)", x, y + 3, 2, 3);
+    if (hash(x >> 2, Math.floor(time * 3)) > 0.8) px(context, "#ffffff", x, y + 4, 2, 1);
   }
 }
 
 // ---------------------------------------------------------------- Cabeça do Kraken
 
+// A cor do Kraken esquenta conforme ele se enfurece.
 const BODY = [
-  { main: "#7a2bb8", light: "#a64fe0", dark: "#4f1880", spot: "#4ff3ff" },
-  { main: "#9a2f9c", light: "#c957c4", dark: "#5f1a6a", spot: "#ffe14d" },
-  { main: "#b02a5a", light: "#e04f7e", dark: "#6a1736", spot: "#ffe14d" },
+  { ramp: ["#260c52", "#451a84", "#6a2cb4", "#924ade", "#bf80f8", "#ecd0ff"], spot: R.cyan },
+  { ramp: ["#3a0a50", "#641878", "#942c9c", "#c44cc0", "#ec84dc", "#ffd4f4"], spot: R.gold },
+  { ramp: ["#480a34", "#7c1644", "#b42a56", "#e44c6c", "#ff8c8c", "#ffd6c4"], spot: R.gold },
 ];
+export const palette = (view) => BODY[view?.rage || 0];
+const HEAD_X = 90, HEAD_Y = 100;
+/** Manto do Kraken: cúpula inchada com barbatanas, sobrancelhas de couro, manchas e cicatrizes. */
+const mantle = (rage) => sculpt(`kraken-head:${rage}`, 180, 190, (s) => {
+  const { ramp } = BODY[rage], cx = HEAD_X, cy = HEAD_Y;
+  for (const side of [-1, 1]) {
+    s.poly([[cx + side * 30, cy - 52], [cx + side * 62, cy - 76], [cx + side * 78, cy - 50], [cx + side * 68, cy - 22], [cx + side * 44, cy - 18]], ramp, (x, y) => (side < 0 ? 0.7 : 0.46) - (y - cy + 76) / 200);
+    for (const [a, b] of [[62, -70], [73, -48], [66, -27]]) s.line(cx + side * 42, cy - 34, cx + side * a, cy + b, ramp[1]);
+  }
+  s.shape(cx - 62, cy - 84, cx + 62, cy + 60, (x, y) => {
+    const v = (y - cy + 84) / 144, half = v < 0.52 ? 58 * Math.sqrt(1 - ((0.52 - v) / 0.52) ** 2.3) : 58 - (v - 0.52) * 22 + Math.sin(v * 26) * 1.4;
+    return Math.abs(x - cx) <= half;
+  }, (x, y) => {
+    const nx = (x - cx) / 62, ny = (y - cy + 14) / 74;
+    return 0.42 + 0.56 * (-nx * 0.5 - ny * 0.62 + Math.sqrt(Math.max(0, 1 - nx * nx * 0.9 - ny * ny * 0.8)) * 0.5);
+  }, ramp, { grain: 0.09, seed: 5 });
+  // Rugas do manto e pintas de couro.
+  for (const [a, b, c, d] of [[-34, -52, -44, -20], [30, -58, 42, -24], [-8, -78, -12, -52], [14, -76, 18, -50]]) s.path([[cx + a, cy + b], [cx + (a + c) / 2 + (a < 0 ? -4 : 4), cy + (b + d) / 2], [cx + c, cy + d]], ramp[1]);
+  for (let i = 0; i < 26; i += 1) { const a = hash(i, 5) * Math.PI * 2, r = hash(i, 6), x = cx + Math.cos(a) * r * 48, y = cy - 22 + Math.sin(a) * r * 50; s.ball(x, y, 1.6 + hash(i, 7) * 1.6, 1.6, ramp, { out: null, shine: false, bias: 0.22 }); }
+  // Cavidade dos olhos, pálpebras e a boca com bico.
+  for (const side of [-1, 1]) { s.ball(cx + side * 24, cy + 9, 20, 17, ramp, { bias: -0.26, shine: false, out: ramp[0] }); s.limb(cx + side * 8, cy + (rage ? 3 : -3), 5, cx + side * 42, cy - 9, 5.6, ramp, { bias: 0.12, out: ramp[0] }); }
+  s.ball(cx, cy + 36, 13, 9, R.iron, { shine: false, bias: -0.2 }); s.poly([[cx - 9, cy + 31], [cx + 9, cy + 31], [cx, cy + 42]], R.brass, (x) => 0.8 - (x - cx + 9) / 40); s.poly([[cx - 6, cy + 43], [cx + 6, cy + 43], [cx, cy + 36]], R.brass, 0.42);
+});
+const headSpots = (rage) => sculpt(`kraken-spots:${rage}`, 180, 190, (s) => {
+  for (const [sx, sy, r] of [[-30, -34, 5.4], [26, -44, 4.4], [40, -18, 5], [-6, -62, 5], [8, -28, 3.6], [-46, -14, 3.6], [-16, -48, 3]]) { s.ball(HEAD_X + sx, HEAD_Y + sy, r + 1.4, r + 1.2, BODY[rage].spot, { out: BODY[rage].ramp[0] }); }
+});
+const krakenEye = () => sculpt("kraken-eye", 34, 30, (s) => { s.ball(17, 15, 14, 12, R.gold); s.shape(3, 3, 31, 27, (x, y) => ((x - 17) / 14) ** 2 + ((y - 15) / 12) ** 2 <= 1 && y < 7, () => 0.16, R.copper, { out: null }); });
 
-function palette(view) {
-  return BODY[view?.rage || 0];
-}
-
-function drawHead(context, view, time, focus, waterLine) {
-  const { head } = view;
-  const colors = palette(view);
+export function drawHead(context, view, time, focus, waterLine) {
+  const { head } = view, rage = view.rage || 0, { ramp } = palette(view);
   const flash = head.hurt > 0 && Math.floor(head.hurt * 16) % 2 === 0;
-  const sinkOffset = head.sink * 110 + (1 - head.rise) * 90;
-  const bob = Math.sin(time * 1.6) * 3;
-  const cx = head.x;
-  const cy = head.y + bob + sinkOffset;
+  const sinkOffset = head.sink * 110 + (1 - head.rise) * 90, bob = Math.sin(time * 1.6) * 3;
+  const cx = head.x, cy = head.y + bob + sinkOffset;
   // A cabeça corta a água numa linha própria: ao afundar ou subir, some nela.
   const surface = Math.min(waterLine - 6, head.y + 30 + bob);
   context.save();
@@ -159,60 +142,32 @@ function drawHead(context, view, time, focus, waterLine) {
   context.clip();
   // Braços curtos acenando ao lado da cabeça.
   for (const side of [-1, 1]) {
-    for (let i = 0; i < 9; i += 1) {
-      const s = i / 8;
-      const x = cx + side * (52 + s * 26) + Math.sin(time * 2.4 + s * 4 + side) * 6 * s;
-      const y = cy + 26 - s * 28 + Math.cos(time * 2 + s * 3) * 4 * s;
-      pixelEllipse(context, x, y, 8 - s * 4 + 2, 8 - s * 4 + 2, OUTLINE);
-      pixelEllipse(context, x, y, 8 - s * 4, 8 - s * 4, flash ? "#ffffff" : colors.main);
-    }
+    const points = Array.from({ length: 14 }, (_, i) => { const p = i / 13; return { x: cx + side * (54 + p * 34) + Math.sin(time * 2.4 + p * 4 + side) * 8 * p, y: cy + 30 - p * 46 + Math.cos(time * 2 + p * 3) * 5 * p }; });
+    tube(context, points, (i) => 10 - (i / 13) * 6.4, ramp, { flash });
+    for (let i = 2; i < 13; i += 3) disc(context, points[i].x + side * 2, points[i].y + 2, 2, "#ffd6ee");
   }
-  // Manto (cúpula).
-  pixelEllipse(context, cx, cy - 8, 56, 60, OUTLINE, 3);
-  pixelEllipse(context, cx, cy - 8, 52, 56, flash ? "#ffffff" : colors.main, 3);
-  if (!flash) {
-    pixelEllipse(context, cx + 14, cy + 4, 34, 40, colors.dark, 3);
-    pixelEllipse(context, cx - 10, cy - 16, 36, 40, colors.main, 3);
-    pixelEllipse(context, cx - 20, cy - 34, 14, 16, colors.light, 3);
-    // Manchas elétricas que pulsam.
-    const glow = 0.55 + Math.sin(time * 5) * 0.35;
-    context.globalAlpha = glow;
-    for (const [sx, sy, r] of [[-26, -18, 5], [22, -30, 4], [30, -6, 6], [-6, -46, 4], [10, -10, 3]]) pixelEllipse(context, cx + sx, cy + sy, r, r, colors.spot);
-    context.globalAlpha = 1;
-  }
-  // Olhos que seguem o jogador.
-  const angry = head.attack > 0 || view.rage > 0;
+  const x0 = cx - HEAD_X, y0 = cy - HEAD_Y;
+  (flash ? solid(mantle(rage)) : mantle(rage)).draw(context, x0, y0);
+  if (!flash) { context.globalAlpha = 0.62 + Math.sin(time * 5) * 0.38; headSpots(rage).draw(context, x0, y0); context.globalAlpha = 1; }
+  // Olhos que seguem o jogador e piscam.
+  const angry = head.attack > 0 || rage > 0, shut = !angry && time % 4.2 < 0.14;
   for (const side of [-1, 1]) {
-    const ex = cx + side * 22, ey = cy + 8;
-    pixelEllipse(context, ex, ey, 13, 11, OUTLINE);
-    pixelEllipse(context, ex, ey, 11, 9, flash ? "#ffd0da" : "#ffe46b");
-    pixelEllipse(context, ex - 3, ey - 3, 4, 3, "#fff8c8");
-    const lookX = focus ? Math.max(-4, Math.min(4, (focus.x - ex) / 30)) : 0;
-    const lookY = focus ? Math.max(-2, Math.min(4, (focus.y - ey) / 50)) : 0;
-    px(context, OUTLINE, ex - 2 + lookX, ey - 6 + lookY, 4, 12);
+    const ex = cx + side * 24, ey = cy + 9;
+    if (shut) { px(context, OUTLINE, ex - 13, ey + 1, 26, 2); continue; }
+    krakenEye().draw(context, ex - 17, ey - 15);
+    const lookX = focus ? Math.max(-6, Math.min(6, (focus.x - ex) / 24)) : 0, lookY = focus ? Math.max(-3, Math.min(4, (focus.y - ey) / 46)) : 0;
+    disc(context, ex + lookX, ey + lookY, angry ? 3 : 4, OUTLINE, 8); px(context, "#ffffff", ex + lookX - 2, ey + lookY - 5, 2, 3);
     // Pálpebra brava.
-    if (angry) {
-      context.fillStyle = flash ? "#ffffff" : colors.dark;
-      for (let i = 0; i < 14; i += 2) context.fillRect(Math.round(ex - 13 + i), Math.round(ey - 12 + (side < 0 ? i * 0.35 : (12 - i) * 0.35)), 2, 6);
-    }
+    if (angry) for (let i = 0; i < 28; i += 1) { const fall = side < 0 ? i * 0.34 : (27 - i) * 0.34; px(context, ramp[2], ex - 14 + i, ey - 14, 1, 4 + fall); px(context, OUTLINE, ex - 14 + i, ey - 10 + fall, 1, 2); }
   }
   context.restore();
   // Anel de espuma onde a cabeça corta a água.
-  const ringY = surface;
   if (head.sink < 0.95) {
-    const spread = 60 + Math.sin(time * 3) * 4;
-    for (let i = -spread; i < spread; i += 5) {
-      const lift = Math.sin(time * 5 + i * 0.2) * 1.5;
-      px(context, "rgba(230,250,255,.8)", cx + i, ringY + lift, 4, 3);
-    }
+    const spread = 66 + Math.sin(time * 3) * 4;
+    for (let i = -spread; i < spread; i += 2) { const lift = Math.sin(time * 5 + i * 0.2) * 1.6 + (1 - (i / spread) ** 2) * 4; px(context, "#eefcff", cx + i, surface + lift - 3, 2, 3); px(context, "rgba(120,220,250,.6)", cx + i, surface + lift, 2, 2); if (hash(i + 90, Math.floor(time * 4)) > 0.8) px(context, "#ffffff", cx + i, surface + lift - 6, 2, 2); }
   }
   // Bolhas subindo enquanto ele afunda.
-  if (head.sink > 0 && head.sink < 1) {
-    for (let i = 0; i < 12; i += 1) {
-      const p = (time * 1.4 + i * 0.13) % 1;
-      px(context, "#bfeaff", cx - 50 + hash(i, 3) * 100, ringY - p * 40, 3, 3);
-    }
-  }
+  if (head.sink > 0 && head.sink < 1) for (let i = 0; i < 12; i += 1) { const p = (time * 1.4 + i * 0.13) % 1; orb(context, cx - 50 + hash(i, 3) * 100, surface - p * 40, 2 + (i % 3), R.water); }
 }
 
 // ---------------------------------------------------------------- Tentáculos
@@ -266,51 +221,31 @@ function raisedPose(tentacle, time, height) {
 
 const easeOut = (p) => 1 - (1 - p) * (1 - p);
 
-function drawTentacleBody(context, points, { colors, outline, flash, time, id, thick = 16 }) {
+export function drawTentacleBody(context, points, { colors, outline, flash, time, id, thick = 16 }) {
   if (points.length < 2) return;
-  const count = points.length;
-  const radius = (i) => thick - (thick - 5) * (i / (count - 1));
-  for (let i = 0; i < count; i += 1) pixelEllipse(context, points[i].x, points[i].y, radius(i) + 2, radius(i) + 2, outline);
-  for (let i = 0; i < count; i += 1) pixelEllipse(context, points[i].x, points[i].y, radius(i), radius(i), flash ? "#ffffff" : colors.main);
+  const count = points.length, radius = (i) => thick - (thick - 4) * (i / (count - 1));
+  // Sombra no chão, um pouco abaixo do braço.
+  for (let i = 0; i < count; i += 2) disc(context, points[i].x + 5, points[i].y + 8, radius(i), "rgba(30,10,50,.1)", radius(i) * 0.7);
+  tube(context, points, radius, colors.ramp, { outline, flash });
   if (flash) return;
-  for (let i = 0; i < count; i += 1) pixelEllipse(context, points[i].x - radius(i) * 0.25, points[i].y - radius(i) * 0.35, radius(i) * 0.45, radius(i) * 0.4, colors.light);
-  // Ventosas ao longo do braço.
-  for (let i = 2; i < count - 1; i += 3) {
-    const a = points[i - 1], b = points[i + 1];
-    const length = Math.hypot(b.x - a.x, b.y - a.y) || 1;
-    const nx = -(b.y - a.y) / length, ny = (b.x - a.x) / length;
-    const offset = radius(i) * 0.5 * (i % 2 ? 1 : -1);
-    const size = Math.max(2, Math.round(radius(i) * 0.35));
-    px(context, "#ffd0f0", points[i].x + nx * offset - size / 2, points[i].y + ny * offset - size / 2, size, size);
-    px(context, colors.dark, points[i].x + nx * offset - 1, points[i].y + ny * offset - 1, 2, 2);
+  // Ventosas em fila dupla ao longo do braço.
+  let run = 0;
+  for (let i = 2; i < count - 1; i += 1) {
+    const a = points[i - 1], b = points[i + 1], length = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    run += length / 2;
+    if (run < Math.max(9, radius(i) * 0.95)) continue;
+    run = 0;
+    const nx = -(b.y - a.y) / length, ny = (b.x - a.x) / length, side = ny > 0 || (ny === 0 && nx > 0) ? 1 : -1, offset = radius(i) * 0.5 * side, size = Math.max(1.4, radius(i) * 0.27);
+    disc(context, points[i].x + nx * offset, points[i].y + ny * offset, size + 1, colors.ramp[0]); disc(context, points[i].x + nx * offset, points[i].y + ny * offset, size, "#ffd6ee"); if (size > 2.4) disc(context, points[i].x + nx * offset, points[i].y + ny * offset, 1, colors.ramp[2]);
   }
   // Faíscas elétricas na ponta.
-  if (Math.floor(time * 10 + id) % 3 === 0) {
-    const tip = points[count - 1];
-    px(context, "#bffcff", tip.x - 6, tip.y - 2, 4, 2);
-    px(context, "#4ff3ff", tip.x + 3, tip.y + 2, 4, 2);
-  }
+  const tip = points[count - 1];
+  if (Math.floor(time * 10 + id) % 3 === 0) sparks(context, tip.x, tip.y, time + id, { amount: 3, radius: 7, color: R.cyan[3] });
 }
 
 function drawTileWarning(context, tiles, progress, time, color = "255,64,96") {
-  const pulse = 0.35 + 0.3 * Math.abs(Math.sin(time * (6 + progress * 10)));
-  for (const tile of tiles) {
-    const left = tile.x * T, top = tile.y * T;
-    context.fillStyle = `rgba(${color},${(pulse * (0.4 + progress * 0.6)).toFixed(2)})`;
-    context.fillRect(left + 2, top + 2, T - 4, T - 4);
-    px(context, `rgba(${color},.9)`, left + 2, top + 2, T - 4, 2);
-    px(context, `rgba(${color},.9)`, left + 2, top + T - 4, T - 4, 2);
-    px(context, `rgba(${color},.9)`, left + 2, top + 2, 2, T - 4);
-    px(context, `rgba(${color},.9)`, left + T - 4, top + 2, 2, T - 4);
-  }
-  // "!" piscando sobre a primeira casa.
-  if (tiles.length && Math.floor(time * 6) % 2 === 0) {
-    const tile = tiles[Math.min(tiles.length - 1, 1)];
-    const cx = tile.x * T + T / 2, cy = tile.y * T + T / 2;
-    px(context, OUTLINE, cx - 4, cy - 12, 8, 24);
-    px(context, "#ffe14d", cx - 2, cy - 10, 4, 12);
-    px(context, "#ffe14d", cx - 2, cy + 6, 4, 4);
-  }
+  for (const tile of tiles) warnTile(context, tile, progress, time, color);
+  if (tiles.length) { const tile = tiles[Math.min(tiles.length - 1, 1)]; questMark(context, tile.x * T + T / 2, tile.y * T + 34, time); }
 }
 
 function tentaclePose(tentacle, time) {
@@ -342,23 +277,6 @@ function tentaclePose(tentacle, time) {
 
 // ---------------------------------------------------------------- Itens
 
-const iconCache = new Map();
-function iconCanvas(kind) {
-  if (iconCache.has(kind)) return iconCache.get(kind);
-  const { rows, colors } = PIXEL_ICONS[kind];
-  const canvas = document.createElement("canvas");
-  canvas.width = rows[0].length;
-  canvas.height = rows.length;
-  const context = canvas.getContext("2d");
-  rows.forEach((row, y) => [...row].forEach((key, x) => {
-    if (!colors[key]) return;
-    context.fillStyle = colors[key];
-    context.fillRect(x, y, 1, 1);
-  }));
-  iconCache.set(kind, canvas);
-  return canvas;
-}
-
 function drawPart(context, reward, time) {
   const rise = Math.min(1, reward.age / 0.9);
   const targetX = (reward.x + 0.5) * T, targetY = (reward.y + 0.5) * T;
@@ -371,7 +289,8 @@ function drawPart(context, reward, time) {
   context.beginPath(); context.arc(x, y, glow + 6, 0, Math.PI * 2); context.fill();
   if (rise >= 1) pixelEllipse(context, targetX, targetY + 16, 14, 4, "rgba(20,10,20,.35)");
   context.imageSmoothingEnabled = false;
-  context.drawImage(iconCanvas(reward.kind), Math.round(x - 15), Math.round(y - 15), 30, 30);
+  const image = iconPiece(`part-${reward.kind}`, PIXEL_ICONS[reward.kind]);
+  image.draw(context, x - image.width / 2, y - image.height / 2);
   if (rise >= 1 && Math.floor(time * 4) % 2 === 0) {
     px(context, "#fff7a8", x + 12, y - 16, 3, 3);
     px(context, "#fff7a8", x - 16, y + 8, 2, 2);
@@ -379,6 +298,12 @@ function drawPart(context, reward, time) {
 }
 
 // ---------------------------------------------------------------- Cena
+
+const TAR = ["#0c0420", "#180a34", "#28124e", "#40206e", "#6a42a0", "#b89ae8"];
+const INK_SPLAT = () => sculpt("kraken-ink-splat", 44, 40, (s) => {
+  const blob = (x, y) => { const a = Math.atan2((y - 22) * 1.5, x - 22), r = Math.hypot(x - 22, (y - 22) * 1.5); return r <= 15 + Math.sin(a * 5) * 3 + Math.sin(a * 3 + 1) * 2; };
+  s.shape(1, 6, 43, 38, blob, (x, y) => 0.36 - (y - 10) / 90, TAR); s.ball(5, 10, 3, 2.4, TAR).ball(39, 13, 2.6, 2, TAR).ball(35, 34, 2.4, 2, TAR); s.shape(10, 13, 24, 20, (x, y) => ((x - 17) / 7) ** 2 + ((y - 17) / 2.4) ** 2 <= 1, () => 0.7, TAR, { out: null }); s.px(14, 16, TAR[5]).px(15, 16, TAR[5]);
+});
 
 /** Tudo o que fica por baixo do personagem: cabeça, avisos, poças e peças. */
 export function drawKrakenBack(context, view, time, focus, waterLine) {
@@ -402,10 +327,7 @@ export function drawKrakenBack(context, view, time, focus, waterLine) {
     const fade = Math.max(0, 1 - puddle.age / 1.6);
     context.globalAlpha = fade;
     const cx = (puddle.x + 0.5) * T, cy = (puddle.y + 0.5) * T;
-    pixelEllipse(context, cx, cy + 4, 17, 10, "#1a0b2e");
-    pixelEllipse(context, cx - 10, cy - 6, 5, 4, "#1a0b2e");
-    pixelEllipse(context, cx + 12, cy - 3, 4, 3, "#1a0b2e");
-    pixelEllipse(context, cx - 4, cy + 1, 6, 3, "#3c1d66");
+    INK_SPLAT().draw(context, cx - 22, cy - 18);
     context.globalAlpha = 1;
   }
   for (const reward of view.rewards) drawPart(context, reward, time);
@@ -432,8 +354,7 @@ export function drawKrakenFront(context, view, time) {
       // Poeira do impacto.
       for (const tile of tentacle.tiles) {
         const cx = (tile.x + 0.5) * T, cy = (tile.y + 0.5) * T;
-        px(context, "rgba(232,205,146,.8)", cx - 20, cy + 10, 6, 4);
-        px(context, "rgba(232,205,146,.8)", cx + 14, cy + 8, 6, 4);
+        smoke(context, cx - 18, cy + 10, 5, 0.75, R.sand); smoke(context, cx + 16, cy + 8, 6, 0.75, R.sand);
       }
     }
   }
@@ -444,9 +365,9 @@ export function drawKrakenFront(context, view, time) {
     const x = ink.fromX + (tx - ink.fromX) * p;
     const y = ink.fromY + (ty - ink.fromY) * p - Math.sin(Math.PI * p) * 80;
     const size = 7 + Math.sin(Math.PI * p) * 3;
-    pixelEllipse(context, x, y, size + 2, size + 2, OUTLINE);
-    pixelEllipse(context, x, y, size, size, "#3c1d66");
-    pixelEllipse(context, x - 2, y - 2, size * 0.4, size * 0.4, "#9a6cff");
+    castShadow(context, ink.fromX + (tx - ink.fromX) * p, ink.fromY + (ty - ink.fromY) * p + 10, 6 + p * 4, 3, 0.3);
+    orb(context, x, y, size + 1, TAR);
+    for (let i = 1; i < 4; i += 1) disc(context, x - (tx - ink.fromX) * 0.05 * i, y - 5 * i, 4 - i, TAR[2]);
   }
   const { wave } = view;
   if (wave && wave.time >= wave.warn) {
@@ -456,11 +377,13 @@ export function drawKrakenFront(context, view, time) {
     const reach = top + (bottom - top) * easeOut(Math.min(1, hit * 1.6));
     const fade = wave.time > wave.warn + 0.6 ? Math.max(0, 1 - (wave.time - wave.warn - 0.6) / 0.4) : 1;
     context.globalAlpha = fade;
-    px(context, "rgba(20,110,190,.75)", T, top, 11 * T, reach - top);
-    for (let x = T; x < 12 * T; x += 4) {
-      const crest = reach + Math.sin(time * 9 + x * 0.12) * 3;
-      px(context, "#e6faff", x, crest - 4, 4, 5);
-      if ((x / 4) % 3 === 0) px(context, "#9fe6ff", x, crest - 9, 3, 3);
+    // Parede de água: corpo com ondulação, crista de espuma e respingos na frente.
+    const body = waterFrame(11 * T, Math.ceil(bottom - top), Math.floor(time * 12) % 8, { ramp: STORM, seed: 4, light: 0.56 }).canvas(), tall = Math.round(reach - top);
+    if (body && tall > 0) { context.globalAlpha = fade * 0.88; context.drawImage(body, 0, 0, body.width, Math.min(tall, body.height), T, top, body.width, Math.min(tall, body.height)); context.globalAlpha = fade; }
+    for (let x = T; x < 12 * T; x += 2) {
+      const crest = reach + Math.sin(time * 9 + x * 0.12) * 3 + Math.sin(x * 0.31) * 1.5;
+      px(context, STORM[4], x, crest - 11, 2, 4); px(context, "#c4f2ff", x, crest - 7, 2, 3); px(context, "#ffffff", x, crest - 4, 2, 6); px(context, "rgba(40,10,60,.25)", x, crest + 2, 2, 3);
+      if (hash(x, Math.floor(time * 14)) > 0.86) px(context, "#ffffff", x, crest - 14 - hash(x, 3) * 10, 2, 2);
     }
     context.globalAlpha = 1;
   }

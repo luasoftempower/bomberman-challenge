@@ -4,8 +4,9 @@ import { drawCaptain } from "./forest-creatures.js";
 import { mountSky } from "./day-night.js";
 import { t } from "./i18n/index.js";
 import { startIslandAmbience, stopIslandAmbience } from "./audio.js";
-import { buildingNode, canvasUrl, dayNightNode, mountDepthItems } from "./city-world.js";
-import { FOAM_FRAMES, drawIslandFoam, drawIslandGround, islandTallSprites, islandWreckHref } from "./island-art.js";
+import { buildingNode, canvasUrl, dayNightNode, mountDepthItems, proceduralArt } from "./city-world.js";
+import { shipHref } from "./ship-art.js";
+import { FOAM_FRAMES, drawIslandFoam, drawIslandGround, islandTallSprites } from "./island-art.js";
 import { ISLAND_ARRIVAL, ISLAND_BUILDINGS, ISLAND_HEIGHT, ISLAND_SPAWN, ISLAND_STAGES, ISLAND_WIDTH, KRAKEN_BUBBLES, isIslandWalkable } from "./island-map.js";
 import { TILE } from "./city-map.js";
 
@@ -17,22 +18,22 @@ let activeCleanup = null;
 let artUrls = null;
 
 /** O chão (dia e noite) e os quadros da espuma, desenhados uma vez e reaproveitados. */
-function islandArtUrls() {
+export function islandArtUrls() {
   if (!artUrls) {
-    const ground = drawIslandGround();
-    artUrls = Promise.all([ground.day, ground.night, ...drawIslandFoam()].map(canvasUrl)).then(([day, night, ...foam]) => ({ day, night, foam }));
+    const { day, night } = drawIslandGround();
+    const pause = () => new Promise((resolve) => { setTimeout(resolve, 30); });
+    artUrls = { ground: [day, night].map(canvasUrl), foam: pause().then(() => Promise.all(drawIslandFoam().map(canvasUrl))) };
   }
   return artUrls;
 }
 
 function mountIslandArt(root) {
-  islandArtUrls().then(({ day, night, foam }) => {
-    root.querySelector("#island-ground")?.setAttribute("href", day);
-    root.querySelector("#island-ground-night")?.setAttribute("href", night);
-    for (let i = 0; i < FOAM_FRAMES; i += 1) root.querySelector(`#island-foam-${i}`)?.setAttribute("href", foam[i]);
-  });
-  const wreck = root.querySelector("#island-wreck");
-  if (wreck) islandWreckHref().then((href) => wreck.setAttribute("href", href));
+  const { ground, foam } = islandArtUrls(), place = (id) => (href) => root.querySelector(id)?.setAttribute("href", href);
+  ground[0].then(place("#island-ground"));
+  ground[1].then(place("#island-ground-night"));
+  foam.then((frames) => { for (let i = 0; i < FOAM_FRAMES; i += 1) place(`#island-foam-${i}`)(frames[i]); });
+  const ship = root.querySelector("#island-ship");
+  ship?.setAttribute("href", shipHref(ship.dataset.state === "wreck"));
   return mountDepthItems(root.querySelector("#island-back"), root.querySelector("#island-front"), [
     ...ISLAND_BUILDINGS.map((building) => ({ node: buildingNode(building), baseY: building.bottom * TILE })),
     ...islandTallSprites().map((sprite) => ({ node: dayNightNode(sprite, sprite, `city-prop city-prop-${sprite.kind}`), baseY: sprite.baseY })),
@@ -65,13 +66,16 @@ export function drawHeldRod(context, direction, time) {
   context.restore();
 }
 
+/** Adianta a arte da ilha, um pedaço por vez, enquanto o jogador ainda está na tela do planeta. */
+export const islandWarmup = () => [islandArtUrls, islandTallSprites, () => shipHref(false), () => shipHref(true), ...ISLAND_BUILDINGS.map((building) => () => proceduralArt(building))];
+
 export function unmountCampaignWorld() {
   activeCleanup?.();
   activeCleanup = null;
   stopIslandAmbience();
 }
 
-export function mountCampaignWorld(root, onStart = () => {}, { portCleared = false, forestCleared = false, quarryCleared = false, krakenCleared = false, shipRepaired = false, spawnAtPort = false, heldItem = () => "", onHotbarKey = () => {}, onPortInteract = () => {} } = {}) {
+export function mountCampaignWorld(root, onStart = () => {}, { portCleared = false, forestCleared = false, quarryCleared = false, krakenCleared = false, shipRepaired = false, spawnAtPort = false, heldItem = () => "", onHotbarKey = () => {}, onPortInteract = () => {}, isPaused = () => false } = {}) {
   unmountCampaignWorld();
   const map = root.querySelector(".atlas-map");
   const walker = root.querySelector("#campaign-walker");
@@ -221,6 +225,8 @@ export function mountCampaignWorld(root, onStart = () => {}, { portCleared = fal
     const delta = lastTime ? Math.min((time - lastTime) / 1000, 0.05) : 0;
     lastTime = time;
     updateSky();
+    // Com a mochila aberta o personagem fica parado.
+    if (isPaused()) { pressedKeys.clear(); heldPointers.clear(); }
     const movement = getMovement();
     let walked = 0;
     if (movement.moving) {
@@ -240,7 +246,7 @@ export function mountCampaignWorld(root, onStart = () => {}, { portCleared = fal
     if (captainContext) {
       // Capitão parado no porto; acena quando o personagem chega perto dele.
       captainContext.clearRect(0, 0, captainCanvas.width, captainCanvas.height);
-      drawCaptain(captainContext, 24, 40, time / 1000, { waving: selectedStage === "port" });
+      drawCaptain(captainContext, 32, 70, time / 1000, { waving: selectedStage === "port" });
     }
     const mapRect = map.getBoundingClientRect();
     const viewHeight = VIEW_HEIGHT;
@@ -262,6 +268,7 @@ export function mountCampaignWorld(root, onStart = () => {}, { portCleared = fal
   };
 
   const onKeyDown = (event) => {
+    if (isPaused()) return;
     // Teclas 1–9 escolhem o item da barra rápida.
     const digit = /^Digit([1-9])$/.exec(event.code);
     if (digit && !event.target.closest("input,textarea,select,[contenteditable='true']")) {

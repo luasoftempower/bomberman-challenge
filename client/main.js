@@ -1,9 +1,11 @@
 import { characterFor } from "./identity.js";
 import { PIXEL_ICONS, pixelSvg } from "./components/pixel-icons.js";
-import { mountCampaignWorld, unmountCampaignWorld } from "./campaign-world.js";
-import { mountCityWorld, unmountCityWorld } from "./city-world.js";
+import { islandWarmup, mountCampaignWorld, unmountCampaignWorld } from "./campaign-world.js";
+import { cityWarmup, mountCityWorld, unmountCityWorld } from "./city-world.js";
 import { skipToNight, startDayClock } from "./day-clock.js";
 import { playVoyageCutscene } from "./voyage-cutscene.js";
+import { mountPortView } from "./voyage-art.js";
+import { mountPlanet } from "./planet-art.js";
 import { startCampaignBattle } from "./campaign-battle.js";
 import { ABILITY_SLOT_START, acceptCatQuest, canRepairShip, travelTo, getCampaignProgress, hasNewItems, HOTBAR_SIZE, repairShip, HOTBAR_START, inventoryLayout, isAbilityKind, markItemsSeen, resetCampaignProgress, restartFromCityArrival, saveInventoryLayout, selectHotbarSlot, shipPartsFound } from "./campaign-progress.js";
 import { labMarkup, mountLab } from "./lab-interior.js";
@@ -15,8 +17,16 @@ import { openFisherTalk } from "./city-fisher.js";
 import { isCatLost, openCatLadyTalk } from "./city-cat.js";
 import { PLANT_QUEST, openTechnicianTalk } from "./city-plant.js";
 import { CARGO_QUEST, openInformantTalk } from "./city-smuggler.js";
+import { TOWER_QUEST, openDoormanTalk } from "./city-tower.js";
+import { CORE_QUEST, openCommanderTalk } from "./city-core.js";
+import { FACTORY_QUEST, openNinaTalk } from "./city-factory.js";
 import { isQuestUnlocked } from "./city-guide-data.js";
 import { openGuardTalk, openVillagerTalk } from "./city-pond.js";
+import { openVendorTalk } from "./city-fair.js";
+import { openCourierTalk } from "./city-courier.js";
+import { startDroneFlight } from "./drone-flight.js";
+import { FINALE_QUEST, startFinale } from "./finale-run.js";
+import { lobbyMarkup, mountLobby } from "./krant-lobby.js";
 import { playKrakenIntroCutscene } from "./kraken-cutscene.js";
 import { campaignPortMarkup, examineResultKey } from "./components/campaign-port.js";
 import { drawCaptain } from "./forest-creatures.js";
@@ -585,7 +595,17 @@ function startVoyage(to) {
   stopCampaignBattle = stopScene;
 }
 
-function renderCampaign({ inside = ["#world", "#port", "#harbor", "#city", "#lab", "#pier", "#cat", "#pond", "#plant", "#cargo", "#arcade"].includes(location.hash), arriving = false, spawnAt = null } = {}) {
+/** Prepara a arte do mapa aos poucos enquanto a tela do planeta está aberta, para a entrada ser imediata. */
+function warmCampaignArt(tasks) {
+  const next = () => {
+    if (!root.querySelector("#planet-canvas") || !tasks.length) return;
+    tasks.shift()();
+    window.setTimeout(next, 60);
+  };
+  window.setTimeout(next, 500);
+}
+
+function renderCampaign({ inside = ["#world", "#port", "#harbor", "#city", "#lab", "#pier", "#cat", "#pond", "#fair", "#plant", "#cargo", "#tower", "#core", "#factory", "#drone", "#krant", "#finale", "#arcade"].includes(location.hash), arriving = false, spawnAt = null } = {}) {
   // O porto só existe na ilha: quem está no continente volta para a cidade.
   if (location.hash === "#harbor" && getCampaignProgress().location !== "city") {
     renderCampaignPort();
@@ -594,6 +614,12 @@ function renderCampaign({ inside = ["#world", "#port", "#harbor", "#city", "#lab
   // O laboratório fica em Ampéria.
   if (location.hash === "#lab" && getCampaignProgress().location === "city") {
     renderLab();
+    return;
+  }
+  // A Torre Krant também (recarregar no meio da batalha final volta para o saguão).
+  if (["#krant", "#finale"].includes(location.hash) && getCampaignProgress().location === "city" && isQuestUnlocked(FINALE_QUEST, getCampaignProgress())) {
+    history.replaceState({}, "", "/campaign#krant");
+    renderKrantLobby();
     return;
   }
   // O Fliperama Volt também (a máquina, ao recarregar a página, volta para o salão).
@@ -662,6 +688,10 @@ function renderCampaign({ inside = ["#world", "#port", "#harbor", "#city", "#lab
     renderCampaign({ inside: false });
   });
   const enterPlanet = root.querySelector("#enter-planet");
+  if (enterPlanet) {
+    mountPlanet(root.querySelector("#planet-canvas"));
+    warmCampaignArt(getCampaignProgress().location === "city" ? cityWarmup() : islandWarmup());
+  }
   if (enterPlanet) enterPlanet.addEventListener("click", () => {
     root.querySelector(".campaign-screen").classList.add("entering-world");
     enterPlanet.disabled = true;
@@ -673,16 +703,36 @@ function renderCampaign({ inside = ["#world", "#port", "#harbor", "#city", "#lab
   const inventoryToggle = root.querySelector("#campaign-inventory-toggle");
   const inventoryOverlay = root.querySelector("#campaign-inventory-overlay");
   const inventoryClose = root.querySelector("#campaign-inventory-close");
+  const inventoryOpen = () => Boolean(inventoryOverlay) && !inventoryOverlay.hidden;
+  // Conversa, loja ou mapa abertos por cima da cidade.
+  let closeOverlay = null;
   if (inventoryToggle && inventoryOverlay && inventoryClose) {
     let escapeHandler;
+    let openedByKey = false;
     // A bolinha piscando só aparece enquanto há item que o jogador ainda não viu.
     inventoryToggle.classList.toggle("has-new-item", hasNewItems(progress));
     const closeInventory = () => {
       inventoryOverlay.hidden = true;
       inventoryToggle.setAttribute("aria-expanded", "false");
       window.removeEventListener("keydown", escapeHandler);
-      inventoryToggle.focus();
+      // Aberta pela tecla E, o foco volta para o jogo: assim Enter e Espaço não reabrem a mochila.
+      if (openedByKey) document.activeElement?.blur();
+      else inventoryToggle.focus();
+      openedByKey = false;
     };
+    // Tecla E: abre e fecha a mochila enquanto o jogador anda pela ilha ou pela cidade.
+    const onBackpackKey = (event) => {
+      if (!inventoryOverlay.isConnected) { window.removeEventListener("keydown", onBackpackKey); return; }
+      if (event.code !== "KeyE" || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.target.closest?.("input,textarea,select,[contenteditable='true']")) return;
+      // Nada de mochila no meio de uma conversa, loja, mapa, viagem ou cutscene.
+      if (closeOverlay || stopCampaignBattle) return;
+      event.preventDefault();
+      if (inventoryOpen()) { closeInventory(); return; }
+      inventoryToggle.click();
+      openedByKey = true;
+    };
+    window.addEventListener("keydown", onBackpackKey);
     inventoryToggle.addEventListener("click", () => {
       const opening = inventoryOverlay.hidden;
       inventoryOverlay.hidden = !opening;
@@ -810,9 +860,8 @@ function renderCampaign({ inside = ["#world", "#port", "#harbor", "#city", "#lab
     }, { stageId });
   };
   if (inside && region === "city") {
-    // Loja ou mapa abertos por cima da cidade: o personagem fica parado.
-    let closeOverlay = null;
-    const isPaused = () => Boolean(closeOverlay) || (inventoryOverlay ? !inventoryOverlay.hidden : false);
+    // Com qualquer janela aberta, o personagem fica parado.
+    const isPaused = () => Boolean(closeOverlay) || inventoryOpen();
     mountCityWorld(root, {
       heldItem,
       onHotbarKey: selectHotbar,
@@ -878,6 +927,60 @@ function renderCampaign({ inside = ["#world", "#port", "#harbor", "#city", "#lab
           talk();
           return;
         }
+        if (id === "doorman") {
+          // Missão principal 3: o porteiro pede ajuda e o jogador sobe a prefeitura andar por andar.
+          closeOverlay = openDoormanTalk(root, {
+            onStart: () => {
+              closeOverlay = null;
+              if (!isQuestUnlocked(TOWER_QUEST, getCampaignProgress())) return;
+              unmountWorlds();
+              history.pushState({}, "", "/campaign#tower");
+              stopCampaignBattle = startCampaignBattle(root, () => {
+                stopCampaignBattle = null;
+                history.pushState({}, "", "/campaign#city");
+                renderCampaign({ inside: true, spawnAt: "doorman" });
+              }, { stageId: "tower" });
+            },
+            onClose: () => { closeOverlay = null; },
+          });
+          return;
+        }
+        if (id === "commander") {
+          // Missão principal 4: a Comandante Brasa empresta o traje isolante e o jogador entra na praça interditada.
+          closeOverlay = openCommanderTalk(root, {
+            onStart: () => {
+              closeOverlay = null;
+              if (!isQuestUnlocked(CORE_QUEST, getCampaignProgress())) return;
+              unmountWorlds();
+              history.pushState({}, "", "/campaign#core");
+              stopCampaignBattle = startCampaignBattle(root, () => {
+                stopCampaignBattle = null;
+                history.pushState({}, "", "/campaign#city");
+                renderCampaign({ inside: true, spawnAt: "commander" });
+              }, { stageId: "core" });
+            },
+            onClose: () => { closeOverlay = null; },
+          });
+          return;
+        }
+        if (id === "nina") {
+          // Missão principal 5: a Nina empresta o conversor e o jogador entra na fábrica de drones.
+          closeOverlay = openNinaTalk(root, {
+            onStart: () => {
+              closeOverlay = null;
+              if (!isQuestUnlocked(FACTORY_QUEST, getCampaignProgress())) return;
+              unmountWorlds();
+              history.pushState({}, "", "/campaign#factory");
+              stopCampaignBattle = startCampaignBattle(root, () => {
+                stopCampaignBattle = null;
+                history.pushState({}, "", "/campaign#city");
+                renderCampaign({ inside: true, spawnAt: "nina" });
+              }, { stageId: "factory" });
+            },
+            onClose: () => { closeOverlay = null; },
+          });
+          return;
+        }
         if (id === "guard") {
           // O Guarda Bento pede ajuda com os peixes; ao aceitar, começa a fase no lago do parque.
           closeOverlay = openGuardTalk(root, {
@@ -890,6 +993,40 @@ function renderCampaign({ inside = ["#world", "#port", "#harbor", "#city", "#lab
                 history.pushState({}, "", "/campaign#city");
                 renderCampaign({ inside: true, spawnAt: "guard" });
               }, { stageId: "pond" });
+            },
+            onClose: () => { closeOverlay = null; },
+          });
+          return;
+        }
+        if (id === "vendor") {
+          // O Zé Caqui pede socorro com as barracas em curto; ao aceitar, começa a fase na feira.
+          closeOverlay = openVendorTalk(root, {
+            onStart: () => {
+              closeOverlay = null;
+              unmountWorlds();
+              history.pushState({}, "", "/campaign#fair");
+              stopCampaignBattle = startCampaignBattle(root, () => {
+                stopCampaignBattle = null;
+                history.pushState({}, "", "/campaign#city");
+                renderCampaign({ inside: true, spawnAt: "vendor" });
+              }, { stageId: "fair" });
+            },
+            onClose: () => { closeOverlay = null; },
+          });
+          return;
+        }
+        if (id === "courier") {
+          // A Lila empresta o Bipe: a missão é um jogo de nave, com tela própria.
+          closeOverlay = openCourierTalk(root, {
+            onStart: () => {
+              closeOverlay = null;
+              unmountWorlds();
+              history.pushState({}, "", "/campaign#drone");
+              stopCampaignBattle = startDroneFlight(root, () => {
+                stopCampaignBattle = null;
+                history.pushState({}, "", "/campaign#city");
+                renderCampaign({ inside: true, spawnAt: "courier" });
+              });
             },
             onClose: () => { closeOverlay = null; },
           });
@@ -925,6 +1062,12 @@ function renderCampaign({ inside = ["#world", "#port", "#harbor", "#city", "#lab
         if (id === "lab") {
           history.pushState({}, "", "/campaign#lab");
           renderLab();
+          return;
+        }
+        if (id === "krant") {
+          if (!isQuestUnlocked(FINALE_QUEST, getCampaignProgress())) return;
+          history.pushState({}, "", "/campaign#krant");
+          renderKrantLobby();
           return;
         }
         if (id === "arcade") {
@@ -966,6 +1109,7 @@ function renderCampaign({ inside = ["#world", "#port", "#harbor", "#city", "#lab
     shipRepaired: progress.shipRepaired,
     spawnAtPort: arriving,
     heldItem,
+    isPaused: inventoryOpen,
     onHotbarKey: selectHotbar,
     onPortInteract: () => {
       history.pushState({}, "", "/campaign#harbor");
@@ -999,6 +1143,37 @@ function renderLab() {
     },
   });
   stopCampaignBattle = () => { closeMap?.(); stopLab(); };
+}
+
+/** Dentro da Torre Krant: o saguão, o elevador e, lá em cima, a batalha final. */
+function renderKrantLobby() {
+  unmountWorlds();
+  stopCampaignBattle?.();
+  stopCampaignBattle = null;
+  closeMapEditor();
+  startCityAmbience();
+  stopVictory();
+  stopMenuMascot();
+  clearRoomTransition();
+  stopMatchIntro();
+  player = null;
+  const toStreet = () => {
+    history.pushState({}, "", "/campaign#city");
+    renderCampaign({ inside: true, spawnAt: "krant" });
+  };
+  root.innerHTML = lobbyMarkup();
+  stopCampaignBattle = mountLobby(root, {
+    onExit: toStreet,
+    onTop: () => {
+      unmountWorlds();
+      stopCampaignBattle?.();
+      history.pushState({}, "", "/campaign#finale");
+      stopCampaignBattle = startFinale(root, () => {
+        stopCampaignBattle = null;
+        toStreet();
+      });
+    },
+  });
 }
 
 /** Dentro do Fliperama Volt, em Ampéria. `result` é a partida que acabou de terminar na máquina. */
@@ -1057,8 +1232,9 @@ function renderCampaignPort() {
   const hasBackpack = progress.inventory.includes("captains-backpack");
   const shipState = { shipRepaired: progress.shipRepaired, canRepair: canRepairShip(progress) };
   root.innerHTML = campaignPortMarkup({ hasBackpack, partsFound: shipPartsFound(progress), hasCaptain: progress.forestCleared, ...shipState });
+  mountPortView(root.querySelector("#port-hub-view"));
   const portCaptain = root.querySelector("#port-captain-canvas")?.getContext("2d");
-  if (portCaptain) drawCaptain(portCaptain, 24, 40, 0);
+  if (portCaptain) drawCaptain(portCaptain, 32, 70, 0);
   root.querySelector("#campaign-port-back").addEventListener("click", () => {
     history.pushState({}, "", "/campaign#world");
     renderCampaign({ inside: true });

@@ -1,6 +1,20 @@
 import { attr, text, t } from "./i18n/index.js";
-import { PIXEL_ICONS, pixelSvg } from "./components/pixel-icons.js";
+import { PIXEL_ICONS, pieceSvg, pixelSvg } from "./components/pixel-icons.js";
 import { drawCaptainPortrait, PORTRAIT_HEIGHT, PORTRAIT_WIDTH } from "./captain-portrait.js";
+
+import { boltMark } from "./build-art.js";
+import { R, sculpt } from "./sculpt.js";
+
+// A bobina de ignição do navio, de perto: núcleo de vidro com espiras de cobre entre dois flanges.
+const ignitionCoil = () => sculpt("part-ignition-coil", 84, 104, (s) => {
+  s.limb(42, 6, 3, 42, 18, 3, R.steel); s.ball(42, 7, 6, 6, R.cyan);
+  s.drum(42, 70, 27, 22, R.steel, { ry: 8 }); s.drum(42, 78, 31, 17, R.gold, { ry: 8 });
+  s.drum(42, 24, 19, 54, R.blue, { ry: 6 });
+  for (let y = 30; y < 72; y += 7) s.shape(20, y, 64, y + 12, (a, b) => { const u = (a - 42) / 21, c = y + 2 + Math.sqrt(Math.max(0, 1 - u * u)) * 6; return Math.abs(u) < 1 && b > c - 2.6 && b < c + 2.6; }, (a, b) => 0.9 - Math.abs((a - 34) / 30) * 0.6 - (b - y) / 60, R.copper);
+  s.drum(42, 14, 27, 16, R.gold, { ry: 8 }); s.ball(42, 20, 10, 4, R.steel);
+  for (const x of [18, 66]) { s.limb(x, 26, 2.4, x, 82, 2.4, R.steel); s.ball(x, 24, 3.4, 3, R.gold); }
+  boltMark(s, 42, 52, 2.6, R.gold); for (const x of [24, 42, 60]) s.ball(x, 91 + (x === 42 ? 1 : -1), 2, 2, R.gold);
+});
 
 const CAPTAIN_LINES = ["campaign.captainLine1", "campaign.captainLine2", "campaign.captainLine3"];
 // Recorte da arena mostrado ao fundo (16:9); o CSS amplia em pixels grandes.
@@ -210,16 +224,7 @@ export function shipPartDiscoveryMarkup({ found = 1, total = 4 } = {}) {
     <div class="part-scene-leaves" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
     <div class="backpack-scene-copy"><span>${text("campaign.partKicker")}</span><h2 id="part-scene-title">${text("campaign.partTitle")}</h2><p>${text("campaign.partSubtitle")}</p></div>
     <div class="discovery-ship-part" aria-hidden="true">
-      <svg viewBox="0 0 180 180" role="presentation">
-        <ellipse cx="90" cy="160" rx="58" ry="10" fill="#0b1f1a" opacity=".6"/>
-        <rect x="52" y="34" width="76" height="16" rx="4" fill="#5b4a2c" stroke="#ffd86c" stroke-width="4"/>
-        <rect x="52" y="128" width="76" height="16" rx="4" fill="#5b4a2c" stroke="#ffd86c" stroke-width="4"/>
-        <rect x="64" y="50" width="52" height="78" fill="#1c3b47" stroke="#9adff0" stroke-width="4"/>
-        <path d="M64 60h52M64 72h52M64 84h52M64 96h52M64 108h52M64 120h52" stroke="#d98a3a" stroke-width="6"/>
-        <path d="M64 60h52M64 84h52M64 108h52" stroke="#ffc472" stroke-width="2"/>
-        <path d="M90 14v20M90 144v14" stroke="#9adff0" stroke-width="6" stroke-linecap="round"/>
-        <path class="part-spark" d="M96 70l-14 22h12l-8 22 22-30h-12l8-14z" fill="#fff7a8" stroke="#74f6ef" stroke-width="2" stroke-linejoin="round"/>
-      </svg>
+      ${pieceSvg(ignitionCoil())}
       <span class="part-glow"></span>
     </div>
     <article class="captain-hologram part-hologram" aria-live="polite">

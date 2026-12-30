@@ -2,34 +2,43 @@ import { BLOCK_COLORS, MAP_THEMES } from '../shared/maps.js';
 import { CRATE, WALL } from '../shared/constants.js';
 import { gridDimensions, spawnsForArena, ARENA_TYPES } from '../shared/arena.js';
 import { drawArenaProp } from './arena-art.js';
+import { boltMark } from './build-art.js';
+import { R, hash, noise, sculpt, tones } from './sculpt.js';
 
-// Pixel-built energy modules, shared by previews, editor and the cached arena.
-export function drawEnergyTile(ctx, tile, x, y, themeId = 'reactor', colorIndex = 0, size = 40) {
-  const theme = MAP_THEMES[themeId] || MAP_THEMES.reactor;
-  const color = BLOCK_COLORS[Number(colorIndex)] || theme.color;
-  ctx.save(); ctx.translate(x, y); ctx.scale(size / 40, size / 40);
-  const rect = (c, a, b, w, h) => { ctx.fillStyle = c; ctx.fillRect(a, b, w, h); };
-  rect('#09151d', 0, 0, 40, 40); rect(theme.floor, 1, 1, 38, 38);
-  rect('#ffffff0c', 2, 2, 36, 1); rect('#00000024', 2, 35, 36, 3);
-  rect('#ffffff09', 6, 20, 10, 1); rect('#ffffff09', 27, 7, 1, 10);
-  if (tile === WALL) {
-    rect('#06121b', 1, 1, 38, 38); rect(theme.wall, 2, 2, 36, 32);
-    rect('#ffffff35', 2, 2, 36, 3); rect('#00000055', 4, 30, 34, 7);
-    rect('#00000035', 6, 8, 28, 20); rect('#ffffff12', 7, 9, 26, 1);
-    rect(theme.color, 3, 12, 2, 16); rect(theme.color, 35, 12, 2, 16);
-    rect('#0b2027', 12, 13, 16, 13); rect(theme.color, 17, 14, 6, 10);
-    rect(theme.glow, 19, 13, 3, 6); rect(theme.glow, 15, 19, 8, 3);
-    for (const [a, b] of [[6, 5], [31, 5], [6, 29], [31, 29]]) rect('#cadce2', a, b, 2, 2);
-  } else if (tile === CRATE) {
-    rect('#00000065', 4, 6, 33, 32); rect('#102332', 3, 3, 33, 32);
-    rect(color, 4, 4, 31, 3); rect(color, 4, 8, 3, 25); rect(color, 32, 8, 3, 25);
-    rect('#ffffff24', 7, 8, 24, 23); rect('#071820', 17, 9, 5, 23);
-    rect(color, 8, 10, 7, 19); rect(color, 24, 10, 6, 19);
-    rect('#ffffff35', 8, 10, 7, 2); rect('#ffffff35', 24, 10, 6, 2);
-    rect('#09141c', 13, 15, 14, 10); rect(color, 15, 17, 10, 6);
-    rect('#f1ffff', 19, 17, 3, 4); rect('#f1ffff', 17, 20, 5, 2);
-    rect(color, 5, 32, 29, 3); rect('#00000045', 7, 30, 24, 2);
+const tile = (key, make) => sculpt(key, 40, 40, make);
+/** Placa de piso do tema, com junta, rebites e gasto. */
+const floorTile = (theme, variant) => tile(`theme-floor:${theme.floor}:${variant}`, (s) => {
+  const ramp = tones(theme.floor, { warm: 0 });
+  for (let y = 0; y < 40; y += 1) for (let x = 0; x < 40; x += 1) {
+    const seam = x < 1 || y < 1, lit = x < 2 || y < 2, low = x > 38 || y > 38;
+    s.px(x, y, seam ? ramp[0] : ramp[Math.max(1, Math.min(4, Math.floor((0.56 + (lit ? 0.14 : low ? -0.16 : 0) + (noise(x / 7 + variant * 9, y / 5, 4) - 0.5) * 0.22 + ((x + y) % 2 ? 0.02 : -0.02)) * 6)))]);
   }
+  for (const [x, y] of [[5, 5], [34, 5], [5, 34], [34, 34]]) s.px(x, y, ramp[0]).px(x + 1, y, ramp[1]).px(x, y - 1, ramp[5]);
+  if (variant === 1) s.path([[9, 14], [14, 17], [13, 22], [18, 25]], ramp[1]); if (variant === 2) for (let i = 0; i < 4; i += 1) s.rect(12 + i * 4, 18, 2, 6, ramp[0]);
+});
+/** Pilar maciço do tema, com o raio aceso no peito. */
+const wallTile = (theme) => tile(`theme-wall:${theme.wall}:${theme.color}`, (s) => {
+  const ramp = tones(theme.wall, { warm: 0 }), light = tones(theme.color);
+  s.block(1, 1, 38, 38, ramp, { top: 14, r: 4 }); s.slab(6, 4, 28, 8, ramp, { r: 2, light: 0.52 }); s.slab(8, 18, 24, 17, ramp, { r: 3, light: 0.2 });
+  for (const x of [4, 35]) s.limb(x, 21, 1.4, x, 32, 1.4, light); for (const [x, y] of [[4, 4], [35, 4], [4, 36], [35, 36]]) s.px(x, y, ramp[5]).px(x + 1, y + 1, ramp[0]);
+  boltMark(s, 20, 26.5, 1.7, light);
+});
+/** Caixa de energia: moldura de metal, vidro colorido e o raio no lacre. */
+const crateTile = (color) => tile(`theme-crate:${color}`, (s) => {
+  const ramp = tones(color);
+  for (let i = 0; i < 30; i += 1) s.rect(5 + i, 36, 1, 3, "rgba(8,4,30,.4)");
+  s.block(3, 3, 34, 34, ramp, { top: 11, r: 4 }); s.slab(7, 16, 26, 18, R.iron, { r: 2, light: 0.24 }); for (const x of [8, 25]) s.slab(x, 18, 7, 14, ramp, { r: 2, light: 0.8 });
+  s.slab(15, 1, 10, 13, R.steel, { r: 2, light: 0.72 }); s.ball(20, 25, 6.4, 6.4, R.iron); boltMark(s, 20, 25, 1.1, ramp); for (const x of [5, 32]) s.limb(x + 1, 6, 1.2, x + 1, 10, 1.2, R.steel);
+});
+
+/** Casa de uma arena temática, usada no jogo, no editor e nas prévias. */
+export function drawEnergyTile(ctx, kind, x, y, themeId = 'reactor', colorIndex = 0, size = 40) {
+  const theme = MAP_THEMES[themeId] || MAP_THEMES.reactor, color = BLOCK_COLORS[Number(colorIndex)] || theme.color;
+  const pick = Math.floor(hash(x / size, y / size) * 9);
+  ctx.save(); ctx.translate(x, y); ctx.scale(size / 40, size / 40);
+  floorTile(theme, pick < 7 ? 0 : pick - 6).draw(ctx, 0, 0);
+  if (kind === WALL) wallTile(theme).draw(ctx, 0, 0);
+  else if (kind === CRATE) crateTile(color).draw(ctx, 0, 0);
   ctx.restore();
 }
 

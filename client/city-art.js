@@ -1,22 +1,24 @@
-// Arte de Ampéria, a cidade da energia: pixel art futurista desenhada no código.
-// Regras para tudo combinar (e ficar com cara de jogo grande):
-// - 1 pixel da arte = 1 unidade do mapa (32 px por tile), a mesma densidade do personagem.
-// - Uma paleta só (P). Luz vem de cima à esquerda: topo e esquerda mais claros,
-//   base e direita mais escuras; contorno azul-marinho em volta de cada peça.
-// - Visão de cima "três quartos": telhado visto de cima, fachada de frente.
-// - Tema elétrico: painéis compostos claros, metal, vidro azul, faixas de LED ciano,
-//   letreiros holográficos, trilhos de energia nas avenidas e postes de luz.
-// Cada prédio tem uma segunda camada só com as luzes (neon), que pulsa por cima.
-import { pixelEllipse } from "./kraken-art.js";
+// Arte de Ampéria, a cidade da energia: prédios, ruas, praça, parque, cais, enfeites e carros, tudo esculpido com o
+// mesmo pincel do Íon (sculpt.js), 1 pixel da arte = 1 unidade do mapa (32 por tile).
+// - build-art.js tem as peças de construção (telha, tijolo, janela, porta, toldo, letreiro);
+// - land-art.js tem as texturas do chão, as plantas e a noite neon.
+// As medidas dos lugares vêm de city-map.js: aqui só muda a aparência, nunca a colisão.
 import {
-  CITY_BUILDINGS, CITY_HEIGHT, CITY_HQ_COURT, CITY_LAND, CITY_MARKET_SQUARE, CITY_MONUMENT, CITY_PARK, CITY_PIER,
-  CITY_PLAZA, CITY_POND, CITY_PROPS, CITY_ROADS, CITY_STALLS, CITY_WIDTH, GROUND_SCALE, TILE, buildingDoor,
+  CITY_BUILDINGS, CITY_FLOWER_BEDS, CITY_FOUNTAINS, CITY_HEDGES, CITY_HEIGHT, CITY_HQ_COURT, CITY_LAND, CITY_MAILBOXES, CITY_MARKET_SQUARE, CITY_MONUMENT, CITY_PARK, CITY_PIER,
+  CITY_PLANTERS, CITY_PLAZA, CITY_POND, CITY_POOL_RADIUS, CITY_PROPS, CITY_ROADS, CITY_STALLS, CITY_WIDTH, GROUND_SCALE, TILE, buildingDoor,
 } from "./city-map.js";
+import { BRICK, DARKBRICK, PLASTER, TILE_TEAL, ac, awning, boltMark, chimney, coil, dish, door, eachDot, flatRoof, halo, ivy, lantern, mast, medal, metalRoof, pod, porthole, sign, solar, tileRoof, wall, waterTank, win } from "./build-art.js";
+import {
+  BUSH, PAVING, TREE, asphaltTexture, bush, copyCanvas, flower, glow, lightPool, makeCanvas, nightGrade, paintMeadow, paintPond, pavingTexture, pine,
+  rect, seaTexture, seaWall, spread, spriteHrefs, tone, tree,
+} from "./land-art.js";
+import { cobbleFloor, plankFloor } from "./props.js";
+import { INK, R, Sculpt, hash, noise, rgb, sculpt } from "./sculpt.js";
 
 const T = TILE / GROUND_SCALE; // pixels de arte por tile (32)
 const GW = CITY_WIDTH / GROUND_SCALE;
 const GH = CITY_HEIGHT / GROUND_SCALE;
-const OUT = "#141829";
+const tiles = ({ x, y, w, h }) => ({ X: x * T, Y: y * T, W: w * T, H: h * T });
 
 // Paleta: cada rampa vai do escuro para o claro.
 const P = {
@@ -42,981 +44,270 @@ const P = {
 /** A mesma paleta, para outros lugares da cidade (o laboratório por dentro). */
 export const CITY_PALETTE = P;
 
-// ------------------------------------------------------------------ utilidades
-
-const rect = (c, color, x, y, w, h) => {
-  if (w <= 0 || h <= 0) return;
-  c.fillStyle = color;
-  c.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
-};
-const hash = (x, y) => {
-  const value = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
-  return value - Math.floor(value);
-};
-const tiles = ({ x, y, w, h }) => ({ X: x * T, Y: y * T, W: w * T, H: h * T });
-const shadeA = (alpha) => `rgba(10,14,40,${alpha})`;
-const lightA = (alpha) => `rgba(255,255,255,${alpha})`;
-
-function outlined(c, color, x, y, w, h) {
-  rect(c, OUT, x - 1, y - 1, w + 2, h + 2);
-  rect(c, color, x, y, w, h);
-}
-
-/** Bloco com contorno, topo/esquerda claros e base/direita escuras. */
-function bevel(c, ramp, x, y, w, h, i = 1) {
-  outlined(c, ramp[i + 1], x, y, w, h);
-  rect(c, ramp[i + 2], x, y, w, 1);
-  rect(c, ramp[i + 2], x, y, 1, h);
-  rect(c, ramp[i], x, y + h - 1, w, 1);
-  rect(c, ramp[i], x + w - 1, y + 1, 1, h - 1);
-}
-
-/** Desenha na camada de luz com brilho em volta. */
-function glow(n, color, blur, draw) {
-  if (!n) return;
-  n.save();
-  n.shadowColor = color;
-  n.shadowBlur = blur;
-  draw(n);
-  n.restore();
-}
-
-function makeCanvas(width, height) {
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(width));
-  canvas.height = Math.max(1, Math.round(height));
-  const context = canvas.getContext("2d");
-  context.imageSmoothingEnabled = false;
-  return { canvas, context };
-}
-
-// ------------------------------------------------------------------ noite neon
-
-// De dia a arte aparece como foi pintada. À noite Ampéria vira um fliperama: a arte fica azul-violeta e mais escura,
-// mas o que já é luz (LED, janela acesa, letreiro, faixa de energia) continua aceso.
-const NIGHT = [0.44, 0.47, 0.84];
-const NIGHT_LIFT = [8, 3, 18];
-const smooth = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
-
-/** Aplica a noite neon numa tela já pintada (pixel a pixel, sem borrar nada). `matte`: nada ali é luz (areia, mar). */
-function nightGrade(canvas, { strength = 1, matte = false } = {}) {
-  const context = canvas.getContext("2d");
-  const image = context.getImageData(0, 0, canvas.width, canvas.height);
-  const data = image.data;
-  const mul = NIGHT.map((value) => 1 - (1 - value) * strength);
-  const lift = NIGHT_LIFT.map((value) => value * strength);
-  for (let i = 0; i < data.length; i += 4) {
-    if (!data[i + 3]) continue;
-    const r = data[i], g = data[i + 1], b = data[i + 2];
-    const max = Math.max(r, g, b), min = Math.min(r, g, b);
-    const chroma = (max - min) / 255;
-    // Verde claro é grama/folha (não é luz), a não ser que esteja estourado (LED verde).
-    const greenish = g === max && g - Math.max(r, b) > 20 && max < 250;
-    const light = greenish || matte ? 0 : smooth(205, 245, max) * smooth(0.07, 0.2, chroma);
-    const dark = 1 - light;
-    // Superfícies claras (calçada, praça, paredes brancas) escurecem um pouco mais, para a luz se destacar.
-    const press = 1 - 0.3 * smooth(120, 250, max) * strength;
-    data[i] = Math.min(255, r * (mul[0] * press * dark + light) + lift[0] * dark);
-    data[i + 1] = Math.min(255, g * (mul[1] * press * dark + light) + lift[1] * dark);
-    data[i + 2] = Math.min(255, b * (mul[2] * press * dark + light) + lift[2] * dark);
-  }
-  context.putImageData(image, 0, 0);
-  return canvas;
-}
-
-/** Poça de luz no chão em anéis de pixel (sem degradê borrado). */
-function lightPool(c, cx, cy, rx, ry, color, alpha = 0.07, rings = 4) {
-  c.save();
-  c.globalCompositeOperation = "lighter";
-  c.globalAlpha = alpha;
-  for (let i = 0; i < rings; i += 1) {
-    const k = 1 - i / rings;
-    pixelEllipse(c, Math.round(cx), Math.round(cy), Math.round(rx * k), Math.round(ry * k), color, 1);
-  }
-  c.restore();
-}
-
-// ------------------------------------------------------------------ letreiros (fonte 3×5)
-
-const FONT = {
-  A: "010101111101101", B: "110101110101110", C: "011100100100011", D: "110101101101110", E: "111100110100111",
-  G: "011100101101011", I: "111010010010111", K: "101110100110101", L: "100100100100111", M: "101111111101101",
-  N: "110101101101101", O: "010101101101010", P: "110101110100100", R: "110101110101101", S: "011100010001110",
-  T: "111010010010010", U: "101101101101111", V: "101101101101010", Y: "101101010010010", 1: "010110010010111",
-  2: "110001010100111", 3: "110001010001110", 4: "101101111001001", 5: "111100110001110", 7: "111001010010010",
-  " ": "000000000000000",
-};
-const textWidth = (text, size) => text.length * 4 * size - size;
-
-function pixelText(c, text, cx, y, size, color, shine = null) {
-  let x = Math.round(cx - textWidth(text, size) / 2);
-  for (const letter of text) {
-    const glyph = FONT[letter] || FONT[" "];
-    for (let i = 0; i < 15; i += 1) {
-      if (glyph[i] !== "1") continue;
-      const px = x + (i % 3) * size, py = y + Math.floor(i / 3) * size;
-      rect(c, color, px, py, size, size);
-      if (shine && size > 1) rect(c, shine, px, py, size, 1);
-    }
-    x += 4 * size;
-  }
-}
-
-/** Letreiro holográfico: placa escura com borda de luz, letras brilhantes e linhas de varredura. */
-function holoSign(c, n, text, cx, y, { size = 2, ramp = P.cyan, plate = P.graphite[1] } = {}) {
-  const w = textWidth(text, size) + 8 * size;
-  const h = 5 * size + 6 * size;
-  const x = Math.round(cx - w / 2);
-  rect(c, OUT, x - 2, y - 2, w + 4, h + 4);
-  rect(c, ramp[1], x - 1, y - 1, w + 2, h + 2);
-  rect(c, plate, x, y, w, h);
-  rect(c, lightA(0.08), x, y, w, Math.floor(h / 2));
-  pixelText(c, text, cx, y + 3 * size, size, ramp[3], ramp[4]);
-  for (let sy = y + 1; sy < y + h; sy += 2) rect(c, shadeA(0.25), x, sy, w, 1);
-  rect(c, ramp[3], x - 1, y - 1, w + 2, 1);
-  glow(n, ramp[2], 6, (g) => {
-    pixelText(g, text, cx, y + 3 * size, size, ramp[3]);
-    rect(g, ramp[2], x - 1, y - 1, w + 2, 1);
-    rect(g, ramp[2], x - 1, y + h, w + 2, 1);
-  });
-  return { x, w, h };
-}
-
-function boltIcon(c, x, y, color, s = 1) {
-  const shape = ["...##", "..##.", ".##..", "#####", "..##.", ".##..", "##..."];
-  shape.forEach((row, ry) => [...row].forEach((cell, rx) => { if (cell === "#") rect(c, color, x + rx * s, y + ry * s, s, s); }));
-}
-
-// ------------------------------------------------------------------ peças de construção
-
-function groundShadow(c, x, y, w) {
-  rect(c, shadeA(0.32), x + 4, y, w, 4);
-  rect(c, shadeA(0.18), x + 8, y + 4, w - 4, 2);
-}
-
-/** Faixa de LED: tubo na arte e luz forte (com brilho) na camada de neon. */
-function led(c, n, x, y, w, h, ramp = P.cyan) {
-  rect(c, ramp[1], x, y, w, h);
-  rect(c, ramp[3], x, y, w, 1);
-  glow(n, ramp[2], 6, (g) => rect(g, ramp[3], x, y, w, h));
-}
-
-/** Parede de painéis compostos com juntas, sombra do beiral e rodapé de metal. */
-function panelWall(c, n, x, y, w, h, ramp, { seamX = 32, seamY = 0, trim = P.cyan, plinth = true } = {}) {
-  rect(c, OUT, x - 1, y, w + 2, h + 1);
-  rect(c, ramp[2], x, y, w, h);
-  rect(c, lightA(0.07), x, y, Math.round(w * 0.35), h);
-  for (let sx = x + seamX; sx < x + w - 3; sx += seamX) { rect(c, ramp[0], sx, y, 1, h); rect(c, ramp[3], sx + 1, y, 1, h); }
-  if (seamY) for (let sy = y + seamY; sy < y + h - 8; sy += seamY) { rect(c, ramp[0], x, sy, w, 1); rect(c, ramp[3], x, sy + 1, w, 1); }
-  rect(c, ramp[3], x, y, 1, h);
-  rect(c, shadeA(0.14), x + w - 8, y, 8, h);
-  rect(c, shadeA(0.32), x, y, w, 4);
-  rect(c, shadeA(0.14), x, y + 4, w, 4);
-  if (plinth) {
-    rect(c, OUT, x - 1, y + h - 8, w + 2, 1);
-    rect(c, P.metal[2], x, y + h - 7, w, 7);
-    rect(c, P.metal[4], x, y + h - 7, w, 1);
-    rect(c, P.metal[1], x, y + h - 2, w, 2);
-    if (trim) for (let lx = x + 6; lx < x + w - 6; lx += 14) led(c, n, lx, y + h - 5, 6, 1, trim);
-  }
-}
-
-/** Janela de vidro com moldura de metal, reflexos, peitoril e (acesa) cortinas e luz quente. */
-function glassWindow(c, n, x, y, w, h, { lit = false, frame = P.metal, mullions = 1, rim = null, sill = true } = {}) {
-  rect(c, OUT, x - 1, y - 1, w + 2, h + 2);
-  rect(c, frame[3], x, y, w, h);
-  rect(c, frame[4], x, y, w, 1);
-  rect(c, frame[1], x, y + h - 1, w, 1);
-  const gx = x + 2, gy = y + 2, gw = w - 4, gh = h - 4;
-  const g = lit ? P.lit : P.glass;
-  rect(c, g[2], gx, gy, gw, gh);
-  rect(c, g[1], gx, gy, gw, 3);
-  rect(c, g[3], gx, gy + Math.round(gh * 0.62), gw, gh - Math.round(gh * 0.62));
-  if (lit) {
-    // Cortinas dos lados e um abajur aceso.
-    rect(c, P.white[3], gx, gy, 3, gh);
-    rect(c, P.white[2], gx + 3, gy, 1, gh);
-    rect(c, P.white[3], gx + gw - 3, gy, 3, gh);
-    if (gw > 16) { rect(c, g[4], gx + Math.round(gw * 0.6), gy + gh - 8, 5, 3); rect(c, g[1], gx + Math.round(gw * 0.6) + 2, gy + gh - 5, 1, 5); }
-    glow(n, P.lit[3], 6, (l) => rect(l, P.lit[4], gx + 4, gy + 3, gw - 8, gh - 4));
-  }
-  // Reflexos em diagonal.
-  for (let r = 0; r < gh; r += 1) {
-    const s1 = gx + Math.round(gw * 0.58) - r;
-    for (let k = 0; k < 3; k += 1) if (s1 + k >= gx && s1 + k < gx + gw) rect(c, g[4], s1 + k, gy + r, 1, 1);
-    const s2 = s1 + 6;
-    if (s2 >= gx && s2 < gx + gw) rect(c, g[4], s2, gy + r, 1, 1);
-  }
-  rect(c, g[5], gx + gw - 3, gy + 1, 2, 1);
-  for (let i = 1; i <= mullions; i += 1) {
-    const mx = Math.round(x + (w * i) / (mullions + 1));
-    rect(c, frame[3], mx - 1, y, 2, h);
-    rect(c, frame[4], mx - 1, y, 1, h);
-  }
-  if (sill) {
-    rect(c, OUT, x - 3, y + h + 1, w + 6, 4);
-    rect(c, P.white[4], x - 2, y + h + 1, w + 4, 1);
-    rect(c, P.white[2], x - 2, y + h + 2, w + 4, 2);
-  }
-  if (rim) led(c, n, x, y - 3, w, 1, rim);
-}
-
-function roundWindow(c, n, cx, cy, r, { lit = false } = {}) {
-  pixelEllipse(c, cx, cy, r + 2, r + 2, OUT, 1);
-  pixelEllipse(c, cx, cy, r + 1, r + 1, P.metal[3], 1);
-  pixelEllipse(c, cx, cy, r - 1, r - 1, OUT, 1);
-  const g = lit ? P.lit : P.glass;
-  pixelEllipse(c, cx, cy, r - 2, r - 2, g[2], 1);
-  pixelEllipse(c, cx + 1, cy + 2, r - 4, r - 5, g[3], 1);
-  rect(c, g[5], cx - Math.round(r / 2), cy - Math.round(r / 2), 2, 2);
-  rect(c, g[4], cx - Math.round(r / 2) + 2, cy - Math.round(r / 2) + 2, 1, 1);
-  if (lit) glow(n, P.lit[3], 5, (l) => pixelEllipse(l, cx, cy, r - 3, r - 3, P.lit[4], 1));
-}
-
-/** Porta automática de vidro com moldura, faixa de luz em cima e capacho de luz. */
-function slidingDoor(c, n, cx, bottom, w, h, { frame = P.metal, ramp = P.cyan, glassRamp = P.glass } = {}) {
-  const x = Math.round(cx - w / 2), y = bottom - h;
-  rect(c, OUT, x - 4, y - 4, w + 8, h + 4);
-  rect(c, frame[3], x - 3, y - 3, w + 6, h + 3);
-  rect(c, frame[4], x - 3, y - 3, w + 6, 1);
-  rect(c, frame[2], x + w + 1, y - 3, 2, h + 3);
-  rect(c, OUT, x, y, w, h);
-  const half = Math.floor(w / 2);
-  for (const px of [x, x + half + 1]) {
-    const pw = px === x ? half - 1 : w - half - 1;
-    rect(c, glassRamp[2], px, y, pw, h);
-    rect(c, glassRamp[1], px, y, pw, 4);
-    rect(c, glassRamp[3], px, y + Math.round(h * 0.6), pw, h - Math.round(h * 0.6));
-    for (let r = 0; r < h; r += 1) { const sx = px + Math.round(pw * 0.7) - Math.round(r / 2); if (sx >= px && sx < px + pw) rect(c, glassRamp[4], sx, y + r, 1, 1); }
-  }
-  rect(c, frame[4], x + half - 2, y + Math.round(h * 0.4), 1, 10);
-  rect(c, frame[4], x + half + 2, y + Math.round(h * 0.4), 1, 10);
-  led(c, n, x - 2, y - 6, w + 4, 2, ramp);
-  // Degrau e capacho de luz.
-  rect(c, OUT, x - 6, bottom, w + 12, 5);
-  rect(c, P.metal[4], x - 5, bottom, w + 10, 1);
-  rect(c, P.metal[3], x - 5, bottom + 1, w + 10, 3);
-  led(c, n, x + 2, bottom + 2, w - 4, 1, ramp);
-}
-
-/** Telhado curvo de metal visto de cima: faixas claras no alto, juntas com rebites e beiral com LED. */
-function curvedRoof(c, n, x, y, w, h, ramp, { trim = P.cyan, seam = 12 } = {}) {
-  const corner = (r) => (r < 6 ? Math.round(6 - Math.sqrt(Math.max(0, 36 - (6 - r) ** 2))) : 0);
-  for (let r = -1; r <= h; r += 1) rect(c, OUT, x + corner(r) - 1, y + r, w - corner(r) * 2 + 2, 1);
-  for (let r = 0; r < h; r += 1) {
-    const inset = corner(r) + (r < 6 ? 1 : 0);
-    const t = r / h;
-    const color = t < 0.12 ? ramp[4] : t < 0.4 ? ramp[3] : t < 0.75 ? ramp[2] : ramp[1];
-    rect(c, color, x + inset, y + r, w - inset * 2, 1);
-  }
-  for (let sx = x + seam; sx < x + w - 4; sx += seam) {
-    rect(c, ramp[0], sx, y + 3, 1, h - 8);
-    rect(c, ramp[4], sx + 1, y + 3, 1, h - 8);
-    for (let ry = y + 8; ry < y + h - 8; ry += 9) rect(c, ramp[5], sx - 1, ry, 1, 1);
-  }
-  rect(c, ramp[5], x + 6, y + 1, w - 12, 1);
-  // Beiral.
-  rect(c, ramp[5], x, y + h - 6, w, 1);
-  rect(c, ramp[2], x, y + h - 5, w, 3);
-  rect(c, ramp[0], x, y + h - 2, w, 2);
-  if (trim) led(c, n, x + 2, y + h - 4, w - 4, 1, trim);
-}
-
-/** Telhado inclinado coberto de painéis solares, com reflexo do céu em diagonal. */
-function solarRoof(c, n, x, y, w, h) {
-  rect(c, OUT, x - 1, y - 1, w + 2, h + 2);
-  rect(c, P.metal[3], x, y, w, h);
-  rect(c, P.metal[5], x, y, w, 1);
-  const cw = 15, ch = 11;
-  for (let py = y + 3; py + ch <= y + h - 6; py += ch + 2) {
-    for (let px = x + 3; px + cw <= x + w - 3; px += cw + 2) {
-      const diag = Math.abs((px - x) - (py - y) * 1.6 - w * 0.35);
-      rect(c, "#1a2a66", px, py, cw, ch);
-      rect(c, diag < 22 ? "#4a6ad0" : "#28409a", px, py, cw, ch - 1);
-      for (let gx = px + 5; gx < px + cw; gx += 5) rect(c, "#1a2a66", gx, py, 1, ch);
-      rect(c, "#1a2a66", px, py + Math.floor(ch / 2), cw, 1);
-      if (diag < 22) rect(c, "#a8c4ff", px + 1, py + 1, 3, 1);
-    }
-  }
-  rect(c, P.metal[4], x, y + h - 6, w, 1);
-  rect(c, P.metal[2], x, y + h - 5, w, 3);
-  rect(c, P.metal[0], x, y + h - 2, w, 2);
-  led(c, n, x + 2, y + h - 4, w - 4, 1, P.yellow);
-}
-
-/** Laje vista de cima, com mureta e piso de placas. */
-function flatRoof(c, x, y, w, h, ramp = P.metal) {
-  outlined(c, ramp[4], x, y, w, h);
-  rect(c, ramp[Math.min(5, ramp.length - 1)], x, y, w, 1);
-  rect(c, ramp[2], x + 3, y + 3, w - 6, h - 6);
-  rect(c, ramp[1], x + 3, y + 3, w - 6, 2);
-  for (let gx = x + 3 + 16; gx < x + w - 3; gx += 16) rect(c, ramp[1], gx, y + 5, 1, h - 8);
-  for (let gy = y + 3 + 12; gy < y + h - 3; gy += 12) rect(c, ramp[1], x + 3, gy, w - 6, 1);
-  rect(c, ramp[3], x + w - 4, y + 3, 1, h - 6);
-  rect(c, ramp[1], x, y + h - 1, w, 1);
-}
-
-function acUnit(c, x, y) {
-  bevel(c, P.metal, x, y, 22, 14, 2);
-  pixelEllipse(c, x + 8, y + 7, 5, 5, P.metal[1], 1);
-  pixelEllipse(c, x + 8, y + 7, 3, 3, P.metal[2], 1);
-  rect(c, P.metal[0], x + 7, y + 3, 2, 8);
-  rect(c, P.metal[0], x + 4, y + 6, 8, 2);
-  for (let i = 0; i < 4; i += 1) rect(c, P.metal[2], x + 15, y + 3 + i * 3, 5, 1);
-}
-
-function antenna(c, n, x, y, h, color = P.red) {
-  rect(c, OUT, x - 1, y, 3, h);
-  rect(c, P.metal[4], x, y, 1, h);
-  for (let ay = y + 6; ay < y + h - 2; ay += 6) rect(c, OUT, x - 3, ay, 7, 1);
-  pixelEllipse(c, x, y, 2, 2, color[2], 1);
-  glow(n, color[2], 6, (g) => pixelEllipse(g, x, y, 2, 2, color[3], 1));
-}
-
-/** Vaso de cerâmica clara com planta cheia (e florzinhas que brilham). */
-function plantPod(c, n, cx, bottom, { w = 16, flower = P.magenta } = {}) {
-  const x = Math.round(cx - w / 2);
-  outlined(c, P.white[3], x, bottom - 9, w, 9);
-  rect(c, P.white[4], x, bottom - 9, w, 1);
-  rect(c, P.white[1], x, bottom - 2, w, 2);
-  led(c, n, x + 2, bottom - 5, w - 4, 1, P.cyan);
-  const r = Math.round(w / 2) + 2;
-  pixelEllipse(c, cx, bottom - 15, r + 1, 9, OUT, 1);
-  pixelEllipse(c, cx, bottom - 15, r, 8, P.leaf[1], 1);
-  pixelEllipse(c, cx - 2, bottom - 17, r - 3, 6, P.leaf[2], 1);
-  pixelEllipse(c, cx - 4, bottom - 19, r - 7, 3, P.leaf[3], 1);
-  for (const [dx, dy] of [[-r + 3, -12], [r - 4, -14], [-2, -21], [4, -10]]) rect(c, P.leaf[0], cx + dx, bottom + dy, 2, 1);
-  for (const [dx, dy] of [[-4, -20], [3, -16], [-r + 4, -14]]) {
-    rect(c, flower[3], cx + dx, bottom + dy, 2, 2);
-    glow(n, flower[2], 4, (g) => rect(g, flower[3], cx + dx, bottom + dy, 2, 2));
-  }
-}
-
-function wallLamp(c, n, x, y, ramp = P.cyan) {
-  outlined(c, P.metal[1], x, y, 5, 8);
-  rect(c, ramp[2], x + 1, y + 2, 3, 4);
-  rect(c, ramp[4], x + 1, y + 2, 1, 1);
-  glow(n, ramp[2], 8, (g) => rect(g, ramp[3], x + 1, y + 2, 3, 4));
-}
-
-/** Carregador de parede: caixa com tela e cabo enrolado. */
-function wallCharger(c, n, x, y) {
-  bevel(c, P.white, x, y, 12, 18, 1);
-  rect(c, OUT, x + 2, y + 3, 8, 6);
-  rect(c, P.lime[1], x + 3, y + 4, 6, 4);
-  rect(c, P.lime[3], x + 3, y + 4, 3, 1);
-  glow(n, P.lime[2], 4, (g) => rect(g, P.lime[2], x + 3, y + 4, 6, 4));
-  rect(c, OUT, x + 5, y + 18, 2, 6);
-  rect(c, OUT, x + 2, y + 23, 8, 2);
-}
-
-/** Número da casa holográfico. */
-function housePlate(c, n, x, y, number) {
-  const text = String(number);
-  const w = textWidth(text, 1) + 6;
-  outlined(c, P.graphite[2], x, y, w, 9);
-  pixelText(c, text, x + w / 2, y + 2, 1, P.cyan[3]);
-  glow(n, P.cyan[2], 4, (g) => pixelText(g, text, x + w / 2, y + 2, 1, P.cyan[3]));
-}
-
 // ------------------------------------------------------------------ casas
 
-const WALLS = {
-  white: P.white,
-  warm: ["#a8988a", "#c9b9a8", "#e3d6c6", "#f3ebdf", "#fffaf2"],
-  grey: ["#7f8aa0", "#9fa9bc", "#c0c8d6", "#dbe1ea", "#f1f4f8"],
-  sand: ["#a58f6e", "#c6ae88", "#dfcaa6", "#efe1c4", "#fbf3e2"],
-};
-const ROOFS = {
-  teal: ["#0b3a4a", "#12566a", "#1b7590", "#2b96ae", "#58bfd0", "#a6eef4"],
-  slate: ["#1d2236", "#2a3150", "#3a4468", "#4e5a84", "#6e7ca8", "#a8b6dc"],
-  coral: ["#5a1a26", "#842a36", "#ad3f44", "#cf5f56", "#ec8c76", "#ffc4a8"],
-  violet: ["#2c1a4e", "#40276e", "#583a92", "#7354b0", "#9a7ed0", "#cfbff0"],
-};
+function groundShade(s, x, y, w) { for (let j = 0; j < 7; j += 1) for (let i = Math.floor(j * 1.4); i < w + 6 - j; i += 1) s.px(x + i, y + j, `rgba(20,8,48,${0.42 - j * 0.04})`); }
 
-function paintHouse({ main: c, neon: n, W, H, style = 0 }) {
+function paintHouse({ s, n, W, H, style = 0 }) {
   const base = H - 7;
-  const cx = Math.round(W / 2);
-  groundShadow(c, 12, base + 1, W - 24);
-  [paintCapsuleHouse, paintSolarHouse, paintGardenHouse, paintDomeHouse, paintDuplexHouse][style % 5](c, n, W, H, base, cx);
+  groundShade(s, 10, base, W - 18);
+  [paintTileHouse, paintSolarHouse, paintGardenHouse, paintDomeHouse, paintDuplexHouse][style % 5](s, n, W, H, base, Math.round(W / 2));
 }
 
-// Cápsula: telhado curvo azul-petróleo, janelão panorâmico e janela redonda.
-function paintCapsuleHouse(c, n, W, H, base, cx) {
-  const wallTop = Math.round(H * 0.5), wx = 12, ww = W - 24;
-  panelWall(c, n, wx, wallTop, ww, base - wallTop, WALLS.white, { seamX: 36 });
-  curvedRoof(c, n, 5, 16, W - 10, wallTop - 12, ROOFS.teal);
-  // Faixa de painéis solares no alto do telhado e antena.
-  for (let px = 24; px < W - 44; px += 20) {
-    rect(c, OUT, px - 1, 22, 18, 11);
-    rect(c, "#28409a", px, 23, 16, 9);
-    rect(c, "#4a6ad0", px, 23, 16, 2);
-    rect(c, "#1a2a66", px + 8, 23, 1, 9);
-  }
-  antenna(c, n, W - 30, 4, 22);
-  glassWindow(c, n, wx + 10, wallTop + 16, 56, 32, { lit: true, mullions: 2, rim: P.cyan });
-  roundWindow(c, n, W - wx - 26, wallTop + 30, 12);
-  slidingDoor(c, n, cx + 4, base - 7, 28, 42);
-  wallLamp(c, n, cx + 24, base - 40);
-  housePlate(c, n, cx + 22, base - 26, 12);
-  plantPod(c, n, wx + 12, base);
-  plantPod(c, n, W - wx - 12, base, { flower: P.yellow });
+// Casa de telha azul: chaminé, janelão com floreira e escotilha.
+function paintTileHouse(s, n, W, H, base, cx) {
+  const top = 84;
+  wall(s, 15, top, W - 30, base - top, PLASTER.cream, { seed: 3 });
+  tileRoof(s, 7, 22, W - 14, top - 18, TILE_TEAL, { seed: 2 });
+  chimney(s, n, W - 58, 4, 20, 40);
+  // Água-furtada no meio do telhado.
+  s.slab(44, 40, 42, 34, PLASTER.cream, { r: 1, light: 0.62 }); win(s, n, 53, 50, 24, 19, { lit: true, sill: false }); s.poly([[38, 44], [65, 22], [92, 44], [86, 48], [65, 31], [44, 48]], TILE_TEAL, (x) => (x < 65 ? 0.86 : 0.5));
+  win(s, n, 28, top + 20, 48, 32, { lit: true, box: true, panes: 3, seed: 4 });
+  porthole(s, n, W - 38, top + 36, 11);
+  door(s, n, cx + 6, base - 7, 26, 44, { ramp: R.red }); lantern(s, n, cx + 26, base - 42);
+  ivy(s, W - 30, top + 8, 13, 44, 5); pod(s, 25, base, { kind: 1 }); pod(s, W - 26, base, { kind: 2, seed: 4 });
 }
-
-// Solar: telhado inteiro de painéis solares, parede cinza com faixa laranja e carregador.
-function paintSolarHouse(c, n, W, H, base, cx) {
-  const wallTop = Math.round(H * 0.5), wx = 12, ww = W - 24;
-  panelWall(c, n, wx, wallTop, ww, base - wallTop, WALLS.grey, { seamX: 24, trim: P.yellow });
-  solarRoof(c, n, 4, 14, W - 8, wallTop - 10);
-  rect(c, OUT, cx - 21, wallTop + 4, 42, base - wallTop - 11);
-  rect(c, P.orange[2], cx - 20, wallTop + 4, 40, base - wallTop - 12);
-  rect(c, P.orange[3], cx - 20, wallTop + 4, 1, base - wallTop - 12);
-  for (let sy = wallTop + 10; sy < base - 10; sy += 6) rect(c, P.orange[1], cx - 20, sy, 40, 1);
-  slidingDoor(c, n, cx, base - 7, 26, 42, { ramp: P.yellow });
-  glassWindow(c, n, wx + 10, wallTop + 16, 38, 28, { mullions: 1 });
-  glassWindow(c, n, W - wx - 48, wallTop + 16, 38, 28, { mullions: 1, lit: true });
-  wallCharger(c, n, W - wx - 22, base - 34);
-  housePlate(c, n, wx + 4, wallTop + 8, 24);
-  plantPod(c, n, wx + 14, base, { flower: P.yellow });
+// Casa solar: tijolo à vista, telhado de ardósia com placas e varandinha laranja.
+function paintSolarHouse(s, n, W, H, base, cx) {
+  const top = 86;
+  wall(s, 15, top, W - 30, base - top, BRICK, { kind: "brick", seed: 6 });
+  tileRoof(s, 6, 20, W - 12, top - 15, R.slate, { seed: 7, ridge: R.iron });
+  chimney(s, n, 26, 2, 18, 40, DARKBRICK);
+  solar(s, 50, 30, 52, 40); solar(s, 107, 30, W - 141, 40);
+  win(s, n, 26, top + 20, 32, 28, { shutter: null, box: true, seed: 7 }); win(s, n, W - 60, top + 20, 32, 28, { lit: true, box: true, seed: 2, curtain: R.teal });
+  s.slab(cx - 24, top + 12, 6, base - top - 18, R.wood, { r: 1 }); s.slab(cx + 18, top + 12, 6, base - top - 18, R.wood, { r: 1, light: 0.44 });
+  door(s, n, cx, base - 7, 26, 42, { ramp: R.teal, light: R.gold }); awning(s, cx - 28, top + 10, 56, 14, R.copper, R.cream, { stripe: 9 });
+  // Carregador do carro.
+  s.slab(W - 27, base - 36, 14, 26, R.white, { r: 3, light: 0.7 }); s.slab(W - 24, base - 32, 8, 8, R.moss, { r: 1, light: 0.7 }); boltMark(s, W - 20, base - 18, 0.8); s.path([[W - 18, base - 10], [W - 12, base - 4], [W - 22, base - 3]], INK); glow(n, R.moss[4], 5, (g) => rect(g, R.moss[5], W - 23, base - 31, 6, 6));
+  pod(s, 27, base, { kind: 2, seed: 8 });
 }
-
-// Jardim: laje com jardim suspenso, revestimento de madeira e janela de canto.
-function paintGardenHouse(c, n, W, H, base, cx) {
-  const wallTop = Math.round(H * 0.46), wx = 12, ww = W - 24;
-  panelWall(c, n, wx, wallTop, ww, base - wallTop, WALLS.warm, { seamX: 40, trim: P.magenta });
-  const woodW = Math.round(ww * 0.36);
-  rect(c, P.wood[2], wx, wallTop + 8, woodW, base - wallTop - 16);
-  for (let px = wx + 3; px < wx + woodW; px += 4) { rect(c, P.wood[1], px, wallTop + 8, 1, base - wallTop - 16); rect(c, P.wood[3], px + 1, wallTop + 8, 1, base - wallTop - 16); }
-  rect(c, OUT, wx + woodW, wallTop + 8, 1, base - wallTop - 16);
-  flatRoof(c, 6, 14, W - 12, wallTop - 10);
-  rect(c, OUT, 12, 20, W - 24, wallTop - 22);
-  rect(c, P.grass[2], 13, 21, W - 26, wallTop - 24);
-  for (let i = 0; i < 260; i += 1) rect(c, hash(i, 5) > 0.5 ? P.grass[1] : P.grass[4], 13 + hash(i, 6) * (W - 27), 21 + hash(i, 7) * (wallTop - 25), 1, 2);
-  for (const bx of [28, 58, W - 60, W - 30]) {
-    pixelEllipse(c, bx, 32, 11, 8, OUT, 1);
-    pixelEllipse(c, bx, 32, 10, 7, P.leaf[2], 1);
-    pixelEllipse(c, bx - 2, 30, 6, 4, P.leaf[3], 1);
-    rect(c, P.magenta[3], bx + 3, 28, 2, 2);
-    glow(n, P.magenta[2], 4, (g) => rect(g, P.magenta[3], bx + 3, 28, 2, 2));
-  }
-  glassWindow(c, n, wx + 6, wallTop + 18, woodW - 12, 30, { lit: true, mullions: 0, rim: P.magenta });
-  glassWindow(c, n, W - wx - 50, wallTop + 16, 40, 28, { mullions: 1 });
-  slidingDoor(c, n, cx + 12, base - 7, 26, 42, { ramp: P.magenta });
-  wallLamp(c, n, cx + 30, base - 40, P.magenta);
-  housePlate(c, n, W - wx - 20, base - 26, 31);
-  plantPod(c, n, W - wx - 10, base, { flower: P.cyan });
+// Casa-jardim: tábuas, telhado de grama florido e muita trepadeira.
+function paintGardenHouse(s, n, W, H, base, cx) {
+  const top = 84;
+  wall(s, 15, top, W - 30, base - top, PLASTER.mint, { seed: 9 }); wall(s, 16, top + 1, 62, base - top - 9, R.wood, { kind: "plank", seed: 4, plinth: null });
+  tileRoof(s, 7, 24, W - 14, top - 19, R.wood, { seed: 3 });
+  chimney(s, n, W - 52, 0, 19, 38, R.stone);
+  for (let i = 0; i < 17; i += 1) { const x = 24 + (i % 9) * ((W - 48) / 8), y = 30 + Math.floor(i / 9) * 21 + hash(i, 3) * 9; s.foliage(x, y, 15, 12, i % 3 ? R.grass : R.moss, { seed: i, clump: 5, out: i < 9 ? INK : null }); }
+  for (let i = 0; i < 30; i += 1) s.put(flower(i % 5), Math.round(16 + hash(i, 6) * (W - 42)), Math.round(22 + hash(6, i) * 42));
+  for (let x = 14; x < W - 18; x += 13) s.limb(x, top - 1, 2.6, x + (hash(x, 1) - 0.5) * 6, top + 7 + hash(x, 2) * 10, 1.4, R.moss);
+  win(s, n, 28, top + 20, 38, 30, { lit: true, box: true, curtain: R.pink, seed: 5 }); win(s, n, W - 58, top + 20, 32, 27, { shutter: R.teal, box: false });
+  door(s, n, cx + 10, base - 7, 25, 43, { ramp: R.purple, light: R.pink }); lantern(s, n, cx + 28, base - 44, R.pink);
+  ivy(s, 13, top + 16, 13, 50, 12); pod(s, W - 25, base, { kind: 3, seed: 3, pot: R.blue });
 }
-
-// Domo: casa redonda com cúpula branca e claraboia de vidro.
-function paintDomeHouse(c, n, W, H, base, cx) {
-  const wallTop = Math.round(H * 0.56), wx = 16, ww = W - 32;
-  panelWall(c, n, wx, wallTop, ww, base - wallTop, WALLS.white, { seamX: 28, trim: P.yellow });
-  const rx = Math.round(W / 2) - 8, ry = wallTop - 10;
-  const domeBottom = wallTop + 4;
-  const ramp = P.white;
-  pixelEllipse(c, cx, domeBottom, rx + 1, ry + 1, OUT, 1);
-  [[rx, ry, ramp[1]], [rx - 4, ry - 3, ramp[2]], [rx - 12, ry - 8, ramp[3]], [rx - 26, ry - 16, ramp[4]]].forEach(([a, b, color], i) => pixelEllipse(c, cx - i * 3, domeBottom - i * 2, a, b, color, 1));
-  // Claraboia de vidro em faixa e nervuras.
-  for (let r = 0; r < ry; r += 1) {
-    const y = domeBottom - ry + r;
-    const half = rx * Math.sqrt(Math.max(0, 1 - ((ry - r) / ry) ** 2));
-    if (r > ry * 0.15 && r < ry * 0.45) rect(c, r % 3 ? P.glass[3] : P.glass[4], cx - half * 0.5, y, half, 1);
-    for (const k of [-0.66, 0, 0.66]) rect(c, ramp[0], cx + half * k, y, 1, 1);
-  }
-  // A cúpula termina num anel amarelo sobre a parede.
-  rect(c, OUT, wx - 5, domeBottom - 5, ww + 10, 6);
-  rect(c, P.yellow[2], wx - 4, domeBottom - 4, ww + 8, 4);
-  rect(c, P.yellow[3], wx - 4, domeBottom - 4, ww + 8, 1);
-  led(c, n, wx, domeBottom - 2, ww, 1, P.yellow);
-  antenna(c, n, cx, domeBottom - ry - 8, 10, P.yellow);
-  roundWindow(c, n, wx + 22, wallTop + 26, 12, { lit: true });
-  roundWindow(c, n, W - wx - 22, wallTop + 26, 12);
-  slidingDoor(c, n, cx, base - 7, 26, 40, { ramp: P.yellow });
-  housePlate(c, n, cx + 20, base - 26, 7);
-  plantPod(c, n, wx + 6, base, { flower: P.magenta });
-  plantPod(c, n, W - wx - 6, base, { flower: P.cyan });
+// Casa-observatório: cúpula de cobre com fresta de telescópio.
+function paintDomeHouse(s, n, W, H, base, cx) {
+  const top = 96, rx = cx - 14, ry = 82;
+  wall(s, 21, top, W - 42, base - top, PLASTER.rose, { seed: 12 });
+  const dome = (x, y) => ((x - cx) / rx) ** 2 + ((y - top - 3) / ry) ** 2 <= 1 && y < top + 3;
+  s.shape(cx - rx, top - ry, cx + rx, top + 4, dome, (x, y) => {
+    const u = (x - cx) / rx, v = (y - top - 3) / ry, rib = Math.abs(((Math.asin(Math.max(-1, Math.min(1, u / Math.sqrt(Math.max(0.02, 1 - v * v))))) + 1.6) * 3.6) % 1 - 0.5), row = ((y - top + ry) % 13);
+    return 0.42 + (-u * 0.5 - v * 0.62) * 0.5 + Math.sqrt(Math.max(0, 1 - u * u - v * v)) * 0.24 + (rib > 0.46 ? -0.26 : rib > 0.41 ? 0.12 : 0) + (row < 1 ? -0.16 : row < 2 ? 0.08 : 0);
+  }, R.purple, { seed: 4 });
+  // Fresta com o telescópio de latão.
+  s.shape(cx - 19, top - ry + 6, cx + 19, top - 22, (x, y) => Math.abs(x - cx) < 9 + ((y - top + ry) / ry) * 11, (x, y) => 0.12 + (y - top + ry) / 260, R.blue); for (let i = 0; i < 9; i += 1) s.px(cx - 11 + hash(i, 2) * 22, top - ry + 14 + hash(2, i) * 42, "#ffffff");
+  s.limb(cx + 9, top - 30, 8, cx - 11, top - 62, 6, R.brass); s.ball(cx - 13, top - 65, 7, 6, R.gold); s.ball(cx - 14, top - 66, 4.4, 3.6, R.cyan); s.limb(cx - 1, top - 46, 7, cx + 1, top - 43, 7, R.gold);
+  s.slab(cx - 22, top - 24, 44, 6, R.gold, { r: 2, light: 0.7 }); s.slab(16, top - 3, W - 32, 9, R.gold, { r: 3, light: 0.64 }); for (let x = 24; x < W - 22; x += 13) s.ball(x, top + 1, 2, 2, R.red, { shine: false });
+  porthole(s, n, 46, top + 33, 11, { lit: true }); porthole(s, n, W - 46, top + 33, 11);
+  door(s, n, cx, base - 7, 26, 41, { ramp: R.blue, light: R.gold }); lantern(s, n, cx + 21, base - 42); pod(s, 27, base, { kind: 3, seed: 7 }); pod(s, W - 27, base, { kind: 1, seed: 2, pot: R.purple });
 }
-
-// Duplex: dois andares, o de cima avançado com sacada de vidro.
-function paintDuplexHouse(c, n, W, H, base, cx) {
-  const upperTop = 26, upperBottom = Math.round(H * 0.56), wx = 12, ww = W - 24;
-  panelWall(c, n, wx + 8, upperBottom, ww - 16, base - upperBottom, WALLS.sand, { seamX: 30, trim: P.yellow });
-  flatRoof(c, 4, 10, W - 8, upperTop - 8, P.metal);
-  acUnit(c, 14, 12);
-  panelWall(c, n, wx - 4, upperTop, ww + 8, upperBottom - upperTop, WALLS.white, { seamX: 48, plinth: false });
-  glassWindow(c, n, wx + 6, upperTop + 10, ww - 12, 30, { lit: true, mullions: 3, sill: false });
-  // Sacada de vidro com corrimão.
-  const by = upperBottom - 10;
-  rect(c, OUT, wx - 5, by - 1, ww + 10, 13);
-  rect(c, "rgba(120,210,255,.45)", wx - 4, by, ww + 8, 10);
-  rect(c, P.metal[4], wx - 4, by, ww + 8, 2);
-  for (let px = wx; px < wx + ww; px += 14) rect(c, P.metal[2], px, by + 2, 1, 8);
-  rect(c, P.glass[5], wx, by + 3, 18, 1);
-  rect(c, OUT, wx - 5, upperBottom, ww + 10, 2);
-  rect(c, P.metal[2], wx - 4, upperBottom, ww + 8, 1);
-  led(c, n, wx - 2, upperBottom + 2, ww + 4, 1, P.yellow);
-  rect(c, shadeA(0.35), wx + 8, upperBottom + 3, ww - 16, 6);
-  slidingDoor(c, n, cx + 20, base - 7, 26, 38, { ramp: P.yellow });
-  glassWindow(c, n, wx + 16, upperBottom + 16, 42, 24, { mullions: 1 });
-  housePlate(c, n, cx - 4, upperBottom + 14, 45);
-  plantPod(c, n, wx + 6, base, { flower: P.yellow });
-  plantPod(c, n, W - wx - 6, base, { flower: P.magenta });
+// Sobrado: enxaimel em cima, sacada florida e toldo.
+function paintDuplexHouse(s, n, W, H, base, cx) {
+  const up = 56, mid = 108;
+  wall(s, 21, mid, W - 42, base - mid, BRICK, { kind: "brick", seed: 15 });
+  wall(s, 13, up, W - 26, mid - up, PLASTER.cream, { seed: 17, plinth: null });
+  for (const x of [13, 52, W - 59, W - 19]) s.slab(x, up + 2, 6, mid - up - 3, R.darkwood, { r: 1, light: 0.52 }); s.limb(20, up + 42, 2.4, 50, up + 8, 2.4, R.darkwood); s.limb(W - 21, up + 42, 2.4, W - 51, up + 8, 2.4, R.darkwood);
+  tileRoof(s, 5, 14, W - 10, up - 8, R.red, { seed: 5, inset: 15 });
+  chimney(s, n, 34, 0, 18, 36);
+  win(s, n, 60, up + 12, W - 120, 30, { lit: true, panes: 3, sill: false, curtain: R.teal, seed: 6 });
+  // Sacada com grade e flores.
+  s.slab(54, mid - 5, W - 108, 9, R.wood, { r: 2, light: 0.7 }); for (let x = 57; x < W - 57; x += 7) s.limb(x, mid - 16, 1.1, x, mid - 5, 1.1, R.iron); s.limb(54, mid - 17, 1.8, W - 54, mid - 17, 1.8, R.iron);
+  for (let x = 58; x < W - 58; x += 9) { s.foliage(x, mid - 5, 6, 5, R.leaf, { seed: x, clump: 3, out: null }); s.put(flower(x % 3), x - 5, mid - 13 + (x % 2) * 3); }
+  s.slab(10, mid - 1, W - 20, 5, R.darkwood, { r: 1, light: 0.6 });
+  win(s, n, 32, mid + 20, 38, 24, { box: true, seed: 3 }); door(s, n, cx + 22, base - 7, 25, 38, { ramp: R.leaf, light: R.gold }); awning(s, cx + 2, mid + 9, 40, 11, R.leaf, R.cream, { stripe: 8 });
+  pod(s, 30, base, { kind: 0, seed: 6 }); pod(s, W - 30, base, { kind: 4, seed: 9 });
 }
 
 // ------------------------------------------------------------------ edifícios altos
 
-function rooftop(c, n, x, y, w, h, seed) {
-  flatRoof(c, x, y, w, h);
-  acUnit(c, x + 8, y + 6);
-  if (w > 110) acUnit(c, x + 36, y + 6);
-  const tx = x + w - 22;
-  pixelEllipse(c, tx, y + h / 2, 11, 7, OUT, 1);
-  pixelEllipse(c, tx, y + h / 2, 10, 6, P.metal[2], 1);
-  pixelEllipse(c, tx - 1, y + h / 2 - 1, 7, 3, P.metal[4], 1);
-  pixelEllipse(c, tx, y + h / 2, 4, 2, P.cyan[2], 1);
-  antenna(c, n, x + Math.round(w * 0.55), y - 6, 18, seed % 2 ? P.red : P.cyan);
-}
-
-const TOWER_STYLES = [
-  { kind: "grid", wall: WALLS.white, glassLit: 0.22, trim: P.cyan, accent: P.magenta, billboard: false },
-  { kind: "curtain", wall: P.metal, glassLit: 0.14, trim: P.cyan, accent: P.cyan, billboard: true },
-  { kind: "graphite", wall: P.graphite, glassLit: 0.3, trim: P.magenta, accent: P.yellow, billboard: false },
-];
-
-function paintTower({ main: c, neon: n, W, H, style = 0 }) {
-  const s = TOWER_STYLES[style % TOWER_STYLES.length];
-  const x0 = 8, w = W - 16;
-  const roofH = 30;
-  const fy = roofH + 10;
-  const base = H - 7;
-  const lobbyH = 58;
-  groundShadow(c, x0, base + 1, w);
-  rect(c, OUT, x0 - 1, fy, w + 2, base - fy + 1);
-  if (s.kind === "curtain") {
-    rect(c, P.glass[2], x0, fy, w, base - fy);
-    for (let y = fy; y < base - lobbyH; y += 24) { rect(c, P.glass[3], x0, y + 10, w, 10); rect(c, P.glass[1], x0, y, w, 3); }
-    for (let r = 0; r < base - lobbyH - fy; r += 1) {
-      const sx = x0 + Math.round(w * 0.8) - Math.round(r * 0.55);
-      for (let k = 0; k < 10; k += 1) if (sx + k >= x0 && sx + k < x0 + w) rect(c, lightA(0.13), sx + k, fy + r, 1, 1);
+function paintTower({ s, n, W, H, style = 0 }) {
+  const kind = style % 3, base = H - 7, x0 = 10, w = W - 20, top = 58, lobby = base - 60, cx = Math.round(W / 2);
+  const face = [PLASTER.rose, R.blue, DARKBRICK][kind], trim = [R.gold, R.steel, R.copper][kind], light = [R.cyan, R.cyan, R.pink][kind];
+  groundShade(s, 8, base, W - 14);
+  wall(s, x0, top, w, base - top, kind === 1 ? R.iron : face, { kind: kind === 2 ? "brick" : "plaster", under: BRICK, seed: 20 + style, plinth: null });
+  if (kind === 1) {
+    // Arranha-céu de vidro: o céu e as nuvens refletidos na fachada.
+    s.shape(x0 + 4, top + 6, x0 + w - 4, lobby - 6, () => true, (x, y) => { const v = (y - top) / (lobby - top), cloud = noise(x / 22, y / 13, 8); return 0.36 + v * 0.18 + (cloud > 0.66 ? 0.2 : cloud > 0.6 ? 0.1 : 0) + (Math.abs((x - x0) * 1.5 + (y - top) * 0.5 - w * 1.5) < 8 ? 0.16 : 0) - ((x - x0) / w) * 0.12; }, R.blue, { grain: 0.1 });
+    for (let y = top + 6, f = 0; y < lobby - 16; y += 24, f += 1) {
+      for (let x = x0 + 5, k = 0; x < x0 + w - 14; x += 15, k += 1) if (hash(k, f + style) < 0.2) { s.slab(x + 1, y + 3, 13, 18, ["#d06a34", "#f09a44", "#ffc55c", "#ffe48a", "#fff6c4", "#ffffff"], { r: 0, light: 0.62, out: null }); halo(s, n, x + 2, y + 4, 11, 16); if (hash(f, k) > 0.5) { s.ball(x + 7, y + 13, 2.4, 2.6, R.iron, { out: null, shine: false }); s.rect(x + 4, y + 15, 7, 6, R.iron[1]); } }
+      s.slab(x0, y - 3, w, 5, trim, { r: 0, light: 0.68 });
     }
-    for (let mx = x0 + 14; mx < x0 + w; mx += 14) { rect(c, P.metal[3], mx, fy, 2, base - lobbyH - fy); rect(c, P.metal[5], mx, fy, 1, base - lobbyH - fy); }
-    let floor = 0;
-    for (let y = fy + 22; y < base - lobbyH; y += 24, floor += 1) {
-      rect(c, P.metal[4], x0, y, w, 2);
-      for (let mx = x0 + 2; mx < x0 + w - 12; mx += 14) {
-        if (hash(mx, floor + style) < s.glassLit) { rect(c, P.lit[3], mx + 1, y - 18, 11, 16); glow(n, P.lit[3], 4, (g) => rect(g, P.lit[4], mx + 2, y - 16, 9, 12)); }
-      }
-      if (floor % 2 === 0) led(c, n, x0, y + 2, w, 1, s.trim);
-    }
+    for (let x = x0 + 4; x < x0 + w; x += 15) s.rect(x, top + 4, 2, lobby - top - 8, trim[4]).rect(x + 2, top + 4, 1, lobby - top - 8, trim[1]);
   } else {
-    const ramp = s.wall;
-    rect(c, ramp[2], x0, fy, w, base - fy);
-    rect(c, lightA(0.07), x0, fy, Math.round(w * 0.3), base - fy);
-    rect(c, shadeA(0.18), x0 + w - 10, fy, 10, base - fy);
-    const winW = s.kind === "graphite" ? 10 : 16, winH = s.kind === "graphite" ? 22 : 18;
-    const cols = Math.max(2, Math.floor((w - 12) / (winW + 8)));
-    const gap = (w - cols * winW) / (cols + 1);
-    let floor = 0;
-    for (let y = fy + 14; y + winH < base - lobbyH - 6; y += winH + 12, floor += 1) {
-      for (let i = 0; i < cols; i += 1) {
-        const wx = Math.round(x0 + gap + i * (winW + gap));
-        const lit = hash(i + style * 11, floor) < s.glassLit;
-        if (s.kind === "graphite") {
-          rect(c, OUT, wx - 1, y - 1, winW + 2, winH + 2);
-          rect(c, lit ? P.lit[3] : P.glass[1], wx, y, winW, winH);
-          rect(c, lit ? P.lit[4] : P.glass[3], wx, y + winH - 6, winW, 6);
-          rect(c, P.cyan[2], wx, y, winW, 1);
-          glow(n, lit ? P.lit[3] : P.cyan[1], 4, (g) => rect(g, lit ? P.lit[4] : P.cyan[2], wx, y, winW, lit ? winH : 1));
-        } else {
-          glassWindow(c, n, wx, y, winW, winH, { lit, mullions: 0, sill: false });
-        }
-      }
-      rect(c, ramp[1], x0, y + winH + 5, w, 1);
-      rect(c, ramp[3], x0, y + winH + 6, w, 1);
+    const cols = Math.max(3, Math.floor((w - 14) / 30)), gap = (w - cols * 18) / (cols + 1);
+    for (let y = top + 15, f = 0; y + 24 < lobby - 4; y += 33, f += 1) {
+      for (let i = 0; i < cols; i += 1) win(s, n, x0 + gap + i * (18 + gap), y, 18, 21, { lit: hash(i + style * 11, f) < 0.34, frame: kind ? R.copper : R.cream, box: !kind && hash(f, i) > 0.62, sill: true, curtain: [R.red, R.teal, R.purple][(i + f) % 3], seed: i + f });
+      if (f % 2) s.slab(x0 - 1, y + 28, w + 2, 4, trim, { r: 1, light: 0.62 });
     }
-    led(c, n, x0 + 2, fy + 6, 2, base - lobbyH - fy - 10, s.accent);
-    led(c, n, x0 + w - 4, fy + 6, 2, base - lobbyH - fy - 10, s.accent);
+    for (const x of [x0 - 1, x0 + w - 6]) for (let y = top + 4, i = 0; y < lobby; y += 11, i += 1) s.slab(x + (i % 2 ? 0 : x === x0 - 1 ? 0 : -3), y, i % 2 ? 7 : 10, 11, kind ? R.stone : R.cream, { r: 1, light: x < cx ? 0.66 : 0.5 });
+    if (kind === 2) {
+      // Escada de incêndio.
+      for (let y = top + 45, k = 0; y < lobby - 10; y += 33, k += 1) { s.slab(x0 + w - 54, y, 46, 4, R.iron, { r: 0, light: 0.6 }); for (let x = 0; x < 46; x += 6) s.line(x0 + w - 54 + x, y - 9, x0 + w - 54 + x, y, R.iron[4]); s.line(x0 + w - 54, y - 9, x0 + w - 9, y - 9, R.iron[5]); if (y + 33 < lobby - 10) for (let i = 0; i < 9; i += 1) s.rect(x0 + w - (k % 2 ? 46 : 16) + (k % 2 ? i * 3 : -i * 3), y + 4 + i * 3.4, 7, 2, R.iron[4]); }
+    }
   }
-  rooftop(c, n, x0 - 3, 8, w + 6, roofH, style);
-  rect(c, OUT, x0 - 3, fy, w + 6, 6);
-  rect(c, P.metal[3], x0 - 2, fy, w + 4, 5);
-  rect(c, P.metal[5], x0 - 2, fy, w + 4, 1);
-  led(c, n, x0, fy + 3, w, 1, s.trim);
-  if (s.billboard) {
-    const bw = Math.round(w * 0.7), bh = 40, bx = Math.round(W / 2 - bw / 2), by = fy + 30;
-    rect(c, OUT, bx - 2, by - 2, bw + 4, bh + 4);
-    rect(c, P.magenta[1], bx - 1, by - 1, bw + 2, bh + 2);
-    rect(c, P.graphite[0], bx, by, bw, bh);
-    for (let sy = by; sy < by + bh; sy += 2) rect(c, "rgba(213,72,178,.18)", bx, sy, bw, 1);
-    boltIcon(c, bx + bw / 2 - 7, by + 6, P.yellow[3], 3);
-    pixelText(c, "VOLT", bx + bw / 2, by + 30, 1, P.magenta[3]);
-    glow(n, P.magenta[2], 8, (g) => { boltIcon(g, bx + bw / 2 - 7, by + 6, P.yellow[3], 3); rect(g, P.magenta[2], bx - 1, by - 1, bw + 2, 1); rect(g, P.magenta[2], bx - 1, by + bh, bw + 2, 1); });
+  flatRoof(s, x0 - 5, 22, w + 10, 42, kind === 2 ? R.copper : trim, { seed: style }); ac(s, x0 + 5, 30); if (kind) mast(s, n, x0 + w * 0.5, 4, 34, light); else dish(s, x0 + w * 0.5 + 4, 24, 11);
+  waterTank(s, x0 + w - 24, 4);
+  if (kind === 1) {
+    // Telão da Volt.
+    const bw = Math.round(w * 0.74), bx = Math.round(cx - bw / 2), by = top + 26;
+    for (const x of [bx + 8, bx + bw - 12]) s.slab(x, by + 40, 5, 12, R.iron, { r: 0 }); s.slab(bx - 3, by - 3, bw + 6, 50, R.gold, { r: 5, light: 0.64 }); s.slab(bx + 2, by + 2, bw - 4, 40, R.purple, { r: 3, light: 0.3, edge: 0 });
+    for (let y = by + 4; y < by + 41; y += 3) s.tint(bx + 3, y, bw - 6, 1, "rgba(255,98,164,.2)"); boltMark(s, cx, by + 16, 2.2); eachDot("VOLT", cx, by + 31, 2, (a, b) => s.rect(a + 1, b + 1, 2, 2, INK).rect(a, b, 2, 2, R.pink[4]));
+    glow(n, R.pink[3], 9, (g) => { eachDot("VOLT", cx, by + 31, 2, (a, b) => rect(g, R.pink[4], a, b, 2, 2)); rect(g, R.pink[3], bx, by - 1, bw, 2); rect(g, R.pink[3], bx, by + 43, bw, 2); });
   }
-  // Térreo: portaria alta de vidro com marquise de metal.
-  const ly = base - lobbyH;
-  rect(c, OUT, x0 - 1, ly - 1, w + 2, lobbyH + 2);
-  rect(c, P.metal[2], x0, ly, w, lobbyH);
-  rect(c, P.metal[4], x0, ly, w, 1);
-  const sideW = Math.round(w / 2) - 30;
-  if (sideW > 10) {
-    glassWindow(c, n, x0 + 6, ly + 14, sideW, lobbyH - 26, { mullions: 1, sill: false, lit: true });
-    glassWindow(c, n, x0 + w - 6 - sideW, ly + 14, sideW, lobbyH - 26, { mullions: 1, sill: false });
-  }
-  slidingDoor(c, n, W / 2, base - 7, 32, 40, { ramp: s.trim });
-  rect(c, OUT, Math.round(W / 2) - 30, ly + 4, 60, 6);
-  rect(c, P.metal[4], Math.round(W / 2) - 29, ly + 5, 58, 4);
-  led(c, n, Math.round(W / 2) - 28, ly + 9, 56, 1, s.trim);
-  plantPod(c, n, x0 + 10, base, { flower: s.accent });
-  plantPod(c, n, x0 + w - 10, base, { flower: s.accent });
+  if (kind === 2) sign(s, n, "HOTEL", x0 + 36, top + 24, { size: 2, ramp: R.pink });
+  // Portaria.
+  wall(s, x0 - 2, lobby, w + 4, base - lobby, R.stone, { seed: 5, under: R.stone, eave: false }); s.slab(x0 - 5, lobby - 5, w + 10, 8, trim, { r: 2, light: 0.7 });
+  const side = Math.round(w / 2) - 34; if (side > 13) { win(s, n, x0 + 7, lobby + 15, side, 26, { lit: true, panes: 1, box: true, seed: 2 }); win(s, n, x0 + w - 7 - side, lobby + 15, side, 26, { panes: 1, box: true, seed: 3 }); }
+  door(s, n, cx, base - 7, 32, 38, { kind: "glass", ramp: R.red, light, frame: trim }); awning(s, cx - 25, lobby + 3, 50, 9, kind === 1 ? R.blue : kind ? R.purple : R.red, R.cream, { stripe: 9 });
+  pod(s, x0 + 8, base, { kind: style, seed: 2 }); pod(s, x0 + w - 8, base, { kind: style + 1, seed: 5 });
 }
 
-function paintHq({ main: c, neon: n, W, H }) {
-  const x0 = 10, w = W - 20;
-  const base = H - 7;
-  const cx = Math.round(W / 2);
-  const crownY = 92;
-  const gold = P.yellow;
-  groundShadow(c, x0, base + 1, w);
-  // Mastro com bobina de cobre e esfera de energia.
-  rect(c, OUT, cx - 4, 22, 8, crownY - 18);
-  rect(c, P.metal[3], cx - 3, 22, 6, crownY - 18);
-  rect(c, P.metal[5], cx - 3, 22, 1, crownY - 18);
-  for (let y = 34; y < crownY - 10; y += 4) { rect(c, "#b8692e", cx - 6, y, 12, 3); rect(c, "#e89a56", cx - 6, y, 4, 1); }
-  for (const [y, rx] of [[crownY - 10, 18], [48, 13], [30, 9]]) {
-    pixelEllipse(c, cx, y, rx + 1, 5, OUT, 1);
-    pixelEllipse(c, cx, y, rx, 4, P.metal[3], 1);
-    pixelEllipse(c, cx - 2, y - 1, rx - 5, 2, P.metal[5], 1);
-  }
-  pixelEllipse(c, cx, 13, 12, 12, OUT, 1);
-  pixelEllipse(c, cx, 13, 11, 11, gold[2], 1);
-  pixelEllipse(c, cx - 2, 11, 7, 7, gold[3], 1);
-  rect(c, gold[4], cx - 6, 6, 3, 3);
-  glow(n, gold[2], 14, (g) => pixelEllipse(g, cx, 13, 11, 11, gold[3], 1));
-  // Coroa em degraus.
-  flatRoof(c, x0 + 16, crownY - 6, w - 32, 16);
-  flatRoof(c, x0 + 6, crownY + 6, w - 12, 12);
-  led(c, n, x0 + 18, crownY + 8, w - 36, 1, gold);
-  // Corpo.
-  const by = crownY + 18;
-  panelWall(c, n, x0, by, w, base - by, WALLS.white, { seamX: 22, seamY: 30, trim: gold });
-  rect(c, OUT, x0 - 3, by, w + 6, 7);
-  rect(c, gold[1], x0 - 2, by, w + 4, 6);
-  rect(c, gold[3], x0 - 2, by, w + 4, 1);
-  // Coluna central de vidro com o raio de energia correndo.
-  const colW = 28, colTop = by + 10, colBottom = base - 74;
-  rect(c, OUT, cx - colW / 2 - 2, colTop, colW + 4, colBottom - colTop);
-  rect(c, gold[2], cx - colW / 2 - 1, colTop, colW + 2, colBottom - colTop);
-  rect(c, P.glass[2], cx - colW / 2, colTop, colW, colBottom - colTop);
-  for (let y = colTop + 4; y < colBottom; y += 12) { rect(c, P.glass[3], cx - colW / 2, y, colW, 6); rect(c, P.glass[4], cx - colW / 2, y, colW, 1); }
-  led(c, n, cx - 2, colTop, 4, colBottom - colTop, P.cyan);
-  // Emblema do raio.
-  const ey = by + 40;
-  pixelEllipse(c, cx, ey, 19, 19, OUT, 1);
-  pixelEllipse(c, cx, ey, 18, 18, gold[2], 1);
-  pixelEllipse(c, cx, ey, 15, 15, gold[1], 1);
-  pixelEllipse(c, cx, ey, 13, 13, P.graphite[1], 1);
-  boltIcon(c, cx - 7, ey - 10, gold[3], 3);
-  glow(n, gold[2], 10, (g) => boltIcon(g, cx - 7, ey - 10, gold[4], 3));
-  // Janelas laterais.
-  let floor = 0;
-  for (let y = by + 72; y + 22 < base - 80; y += 30, floor += 1) {
-    for (const wx of [x0 + 8, W - x0 - 30]) glassWindow(c, n, wx, y, 22, 20, { lit: hash(wx, floor) < 0.25, mullions: 1, sill: false });
-  }
-  // Térreo nobre.
-  const ly = base - 70;
-  rect(c, OUT, x0 - 1, ly - 1, w + 2, 2);
-  rect(c, gold[2], x0, ly, w, 3);
-  holoSign(c, n, "AMPERIA", cx, ly + 8, { size: 2, ramp: gold });
-  slidingDoor(c, n, cx, base - 7, 36, 36, { ramp: gold, frame: [gold[0], gold[1], gold[2], gold[2], gold[3], gold[4]] });
-  for (const px of [x0 + 5, x0 + 16, W - x0 - 22, W - x0 - 11]) {
-    outlined(c, P.white[3], px, ly + 34, 6, base - ly - 41);
-    rect(c, P.white[4], px, ly + 34, 2, base - ly - 41);
-    rect(c, P.white[1], px + 5, ly + 34, 1, base - ly - 41);
-  }
+/** A Torre Ampéria. As janelas (x 18 e 114, a partir de y 182) e o emblema servem de guia para o cerco da missão 3. */
+function paintHq({ s, n, W, H }) {
+  const x0 = 10, w = W - 20, base = H - 7, cx = Math.round(W / 2), by = 110, ly = base - 70;
+  groundShade(s, 8, base, W - 12);
+  coil(s, n, cx, 2, 88, { r: 12, rings: [15, 20], width: 7, base: false });
+  wall(s, x0, by, w, base - by, PLASTER.white, { seed: 31, under: R.stone, wear: 0.09 });
+  // Coroa em degraus, com pináculos.
+  for (const x of [x0 + 5, W - x0 - 5]) { s.poly([[x - 7, 104], [x, 66], [x + 7, 104]], R.gold, (a) => (a < x ? 0.86 : 0.5)); s.ball(x, 65, 3.6, 3.6, R.cyan); glow(n, R.cyan[3], 8, (g) => rect(g, R.cyan[4], x - 2, 63, 4, 4)); }
+  s.block(x0 + 20, 82, w - 40, 22, PLASTER.white, { top: 9, r: 4 }); s.block(x0 + 8, 94, w - 16, 20, R.gold, { top: 9, r: 4 }); s.slab(x0 - 5, by - 2, w + 10, 11, R.gold, { r: 3, light: 0.66 }); for (let x = x0 + 2; x < x0 + w - 4; x += 12) s.slab(x, by + 8, 7, 6, R.gold, { r: 1, light: 0.5 });
+  // Pilastras e a coluna de vidro com o raio de energia.
+  for (const x of [x0 - 2, 43, W - 49, W - x0 - 4]) { s.slab(x, by + 12, 6, ly - by - 12, R.cream, { r: 1, light: x < cx ? 0.72 : 0.54 }); s.slab(x - 2, by + 11, 10, 6, R.gold, { r: 1, light: 0.7 }); }
+  s.slab(cx - 18, by + 10, 36, ly - by - 14, R.gold, { r: 5, light: 0.6 }); s.shape(cx - 14, by + 14, cx + 14, ly - 8, () => true, (x, y) => 0.32 + (y - by) / 900 + (Math.abs((x - cx) * 1.2 + ((y - by) % 74) - 37) < 6 ? 0.24 : 0), R.blue, { grain: 0.1 });
+  for (let y = by + 78; y < ly - 12; y += 22) s.slab(cx - 15, y, 30, 4, R.gold, { r: 0, light: 0.7 }); s.limb(cx, by + 64, 1.8, cx, ly - 12, 1.8, R.cyan); glow(n, R.cyan[3], 9, (g) => rect(g, R.cyan[4], cx - 1, by + 64, 3, ly - by - 78));
+  medal(s, n, cx, by + 40, 21);
+  for (let y = by + 72, f = 0; y + 22 < base - 80; y += 30, f += 1) for (const x of [18, W - 40]) win(s, n, x, y, 22, 20, { lit: hash(x, f) < 0.3, frame: R.gold, sill: true, curtain: R.purple, seed: f });
+  // Térreo nobre: frontão, colunas e porta dourada.
+  s.slab(x0 - 5, ly - 5, w + 10, 9, R.gold, { r: 2, light: 0.7 }); for (const x of [x0 + 5, x0 + 19, W - x0 - 19, W - x0 - 5]) { s.slab(x - 4, ly + 32, 9, base - ly - 38, R.white, { r: 1, light: x < cx ? 0.72 : 0.56 }); s.rect(x - 1, ly + 34, 1, base - ly - 44, R.white[2]).rect(x + 2, ly + 34, 1, base - ly - 44, R.white[2]); for (const y of [ly + 29, base - 11]) s.slab(x - 6, y, 13, 6, R.gold, { r: 1, light: 0.7 }); }
+  door(s, n, cx, base - 7, 34, 33, { kind: "glass", ramp: R.red, light: R.gold, frame: R.gold }); sign(s, n, "AMPERIA", cx, ly + 3, { size: 2, ramp: R.gold, plate: R.purple });
 }
 
 // ------------------------------------------------------------------ serviços e lojas
 
-function paintRecharge({ main: c, neon: n, W, H }) {
-  const base = H - 7;
-  const wallTop = Math.round(H * 0.47);
-  const wx = 12, ww = W - 24;
-  const cx = Math.round(W / 2);
-  groundShadow(c, wx, base + 1, ww);
-  panelWall(c, n, wx, wallTop, ww, base - wallTop, WALLS.white, { seamX: 30 });
-  curvedRoof(c, n, 4, 26, W - 8, wallTop - 22, ROOFS.teal, { seam: 14 });
-  // Torre central com o emblema do raio.
-  rect(c, OUT, cx - 44, 6, 88, wallTop + 2);
-  rect(c, P.white[3], cx - 43, 7, 86, wallTop);
-  rect(c, P.white[4], cx - 43, 7, 86, 1);
-  rect(c, shadeA(0.12), cx + 32, 7, 11, wallTop);
-  curvedRoof(c, n, cx - 48, 2, 96, 14, ROOFS.teal, { seam: 12 });
-  pixelEllipse(c, cx, 46, 25, 25, OUT, 1);
-  pixelEllipse(c, cx, 46, 24, 24, P.yellow[2], 1);
-  pixelEllipse(c, cx, 46, 20, 20, P.yellow[3], 1);
-  pixelEllipse(c, cx, 46, 17, 17, P.graphite[1], 1);
-  boltIcon(c, cx - 10, 32, P.yellow[3], 4);
-  glow(n, P.yellow[2], 14, (g) => { pixelEllipse(g, cx, 46, 24, 24, "rgba(255,224,115,.35)", 1); boltIcon(g, cx - 10, 32, P.yellow[4], 4); });
-  holoSign(c, n, "RECARGA", cx, wallTop - 20, { size: 2, ramp: P.cyan });
-  led(c, n, wx, wallTop + 6, ww, 2, P.cyan);
-  slidingDoor(c, n, cx, base - 7, 52, 46);
-  for (const x of [wx + 12, wx + 58, W - wx - 46, W - wx - 92]) glassWindow(c, n, x, wallTop + 20, 34, 28, { mullions: 1, lit: x > cx });
-  // Postos de recarga na frente.
-  for (const px of [cx - 64, cx + 52]) {
-    bevel(c, P.white, px, base - 40, 14, 36, 1);
-    rect(c, OUT, px + 2, base - 36, 10, 12);
-    rect(c, P.cyan[1], px + 3, base - 35, 8, 10);
-    rect(c, P.cyan[3], px + 3, base - 35, 8, 2);
-    boltIcon(c, px + 4, base - 33, P.yellow[3], 1);
-    glow(n, P.cyan[2], 6, (g) => rect(g, P.cyan[2], px + 3, base - 35, 8, 10));
-    rect(c, OUT, px + 14, base - 20, 4, 2);
-    rect(c, OUT, px + 16, base - 20, 2, 14);
-  }
+function paintRecharge({ s, n, W, H }) {
+  const base = H - 7, top = Math.round(H * 0.47), cx = Math.round(W / 2);
+  groundShade(s, 10, base, W - 18);
+  wall(s, 14, top, W - 28, base - top, PLASTER.cream, { seed: 41 }); tileRoof(s, 5, 36, W - 10, top - 32, TILE_TEAL, { seed: 9 });
+  solar(s, 24, 48, 62, 40); solar(s, W - 86, 48, 62, 40);
+  // Torre do meio, com o medalhão.
+  wall(s, cx - 44, 24, 88, top + 6, PLASTER.sky, { seed: 44, plinth: null }); for (const x of [cx - 46, cx + 38]) for (let y = 24, i = 0; y < top + 22; y += 11, i += 1) s.slab(x + (i % 2 && x > cx ? 0 : i % 2 ? 0 : x > cx ? -3 : 0), y, i % 2 ? 8 : 11, 11, R.cream, { r: 1, light: x < cx ? 0.7 : 0.52 });
+  tileRoof(s, cx - 54, 2, 108, 24, TILE_TEAL, { inset: 20, seed: 4 }); medal(s, n, cx, 60, 26);
+  sign(s, n, "RECARGA", cx, top - 20, { size: 2, ramp: R.cyan });
+  for (const x of [26, 74, W - 60, W - 108]) win(s, n, x, top + 22, 34, 28, { lit: x > cx, box: true, seed: x % 7, curtain: R.teal });
+  door(s, n, cx, base - 7, 50, 46, { kind: "glass", ramp: R.blue, light: R.cyan });
+  // Bombas de recarga com mangueira.
+  for (const x of [cx - 58, cx + 58]) { s.slab(x - 10, base - 8, 20, 8, R.stone, { r: 2, light: 0.7 }); s.slab(x - 8, base - 44, 16, 38, R.red, { r: 4, light: 0.6 }); s.slab(x - 5, base - 39, 10, 12, R.cyan, { r: 1, light: 0.62 }); boltMark(s, x, base - 18, 1.3); s.path([[x + 8, base - 32], [x + 13, base - 26], [x + 13, base - 13], [x + 8, base - 9]], INK).path([[x + 9, base - 32], [x + 14, base - 26], [x + 14, base - 13], [x + 9, base - 8]], R.iron[4]); s.ball(x, base - 47, 5, 4, R.gold); glow(n, R.cyan[3], 6, (g) => rect(g, R.cyan[4], x - 4, base - 38, 8, 10)); }
+  pod(s, 25, base, { kind: 1, seed: 3 }); pod(s, W - 25, base, { kind: 0, seed: 4 });
 }
 
-function paintBattery({ main: c, neon: n, W, H }) {
-  const base = H - 7;
-  const wallTop = Math.round(H * 0.44);
-  const wx = 12, ww = W - 24;
-  const cx = Math.round(W / 2);
-  groundShadow(c, wx, base + 1, ww);
-  panelWall(c, n, wx, wallTop, ww, base - wallTop, WALLS.white, { seamX: 26, trim: P.lime });
-  flatRoof(c, 6, 18, W - 12, wallTop - 14);
-  acUnit(c, 14, 26);
-  // Bateria gigante sobre a laje.
-  const bx = cx - 52, by = 4, bw = 98, bh = 44;
-  rect(c, OUT, bx - 2, by - 2, bw + 4, bh + 4);
-  rect(c, P.white[2], bx - 1, by - 1, bw + 2, bh + 2);
-  rect(c, P.graphite[1], bx + 2, by + 2, bw - 4, bh - 4);
-  rect(c, OUT, bx + bw + 2, by + 13, 9, 18);
-  rect(c, P.white[2], bx + bw + 2, by + 14, 7, 16);
+function paintBattery({ s, n, W, H }) {
+  const base = H - 7, top = Math.round(H * 0.44), cx = Math.round(W / 2);
+  groundShade(s, 10, base, W - 18);
+  wall(s, 14, top, W - 28, base - top, BRICK, { kind: "brick", seed: 51 }); flatRoof(s, 6, 34, W - 12, top - 28, R.stone, { seed: 5 }); ac(s, 18, 48); dish(s, W - 34, 46, 13);
+  // Pilha gigante deitada no telhado.
+  for (const x of [cx - 34, cx + 28]) s.slab(x, 46, 9, 14, R.iron, { r: 1 });
+  s.shape(cx - 56, 4, cx + 52, 50, (x, y) => Math.abs((y - 27) / 23) ** 4 + Math.max(0, Math.abs(x - cx + 2) - 44) ** 2 / 90 < 1, (x, y) => { const v = (y - 27) / 23; return v < -0.72 ? 0.66 : v < -0.36 ? 0.92 : v < 0.2 ? 0.62 : v < 0.62 ? 0.42 : 0.24; }, R.iron);
+  for (let i = 0; i < 4; i += 1) s.shape(cx - 46 + i * 21, 9, cx - 30 + i * 21, 45, () => true, (x, y) => { const v = (y - 27) / 18; return v < -0.6 ? 0.7 : v < -0.25 ? 0.96 : v < 0.3 ? 0.66 : 0.44; }, R.moss); s.shape(cx + 38, 6, cx + 50, 48, (x, y) => Math.abs((y - 27) / 21) < 1, (x, y) => 0.86 - (y - 6) / 60, R.gold); s.slab(cx + 51, 18, 9, 18, R.steel, { r: 3, light: 0.7 });
+  glow(n, R.moss[4], 9, (g) => { for (let i = 0; i < 4; i += 1) rect(g, R.moss[4], cx - 44 + i * 21, 11, 12, 32); });
+  sign(s, n, "BATERIAS", cx, top - 21, { size: 2, ramp: R.moss });
+  const ay = top + 14, vx = 26, vw = Math.round(W * 0.47), vy = ay + 24, vh = base - vy - 18;
+  win(s, n, vx, vy, vw, vh, { lit: true, panes: 1, cross: false, sill: false, frame: R.steel, curtain: R.leaf });
+  for (let i = 0; i < 5; i += 1) { const x = vx + 14 + i * ((vw - 26) / 4), ramp = [R.moss, R.cyan, R.red, R.gold, R.purple][i]; s.drum(x, base - 45, 6, 23, ramp, { ry: 2 }); s.drum(x, base - 48, 2.6, 5, R.steel, { ry: 1 }); s.rect(x - 5, base - 37, 10, 3, R.iron[1]); } s.slab(vx - 3, base - 24, vw + 6, 8, R.wood, { r: 2, light: 0.7 });
+  awning(s, 14, ay, W - 28, 13, R.leaf, R.cream, { stripe: 14 });
+  door(s, n, W - 48, base - 7, 30, 42, { kind: "glass", ramp: R.leaf, light: R.moss }); pod(s, W - 20, base, { kind: 2, seed: 6 });
+}
+
+function paintMarket({ s, n, W, H }) {
+  const base = H - 7, top = Math.round(H * 0.46), cx = Math.round(W / 2);
+  groundShade(s, 10, base, W - 18);
+  wall(s, 14, top, W - 28, base - top, PLASTER.cream, { seed: 61 }); tileRoof(s, 5, 20, W - 10, top - 16, R.red, { seed: 12 }); chimney(s, n, 34, 2, 18, 34);
+  sign(s, n, "MERCADO", cx, top - 25, { size: 2, ramp: R.gold, frame: R.wood, plate: R.leaf });
+  const ay = top + 14;
+  win(s, n, 28, ay + 26, Math.round(W * 0.4), base - ay - 48, { lit: true, panes: 2, sill: false, curtain: R.leaf }); door(s, n, W - 52, base - 7, 30, 40, { kind: "glass", ramp: R.copper, light: R.gold }); awning(s, 12, ay - 1, W - 24, 15, R.copper, R.cream, { stripe: 14 });
+  // Caixotes de frutas.
+  for (let i = 0; i < 4; i += 1) { const x = 14 + i * 27, ramp = [R.red, R.gold, R.leaf, R.purple][i]; for (let k = 0; k < 9; k += 1) s.ball(x + 5 + (k % 5) * 4, base - 20 - Math.floor(k / 5) * 4 + (k % 2), 3.6, 3.4, ramp); s.slab(x, base - 17, 26, 16, R.wood, { r: 1, light: 0.62 }); s.line(x + 2, base - 9, x + 23, base - 9, R.wood[1]); s.slab(x + 8, base - 13, 10, 7, R.cream, { r: 1, light: 0.84 }); }
+  // Lampadinhas penduradas.
+  for (let i = 0; i <= 12; i += 1) { const x = 14 + (i * (W - 28)) / 12, y = ay + 24 + Math.sin((i / 12) * Math.PI * 3) ** 2 * 5; s.ball(x, y, 2, 2.6, [R.gold, R.pink, R.cyan][i % 3], { shine: false }); glow(n, [R.gold, R.pink, R.cyan][i % 3][3], 5, (g) => rect(g, "#fff6d0", x - 1, y - 1, 2, 3)); }
+}
+
+function paintArcade({ s, n, W, H }) {
+  const base = H - 7, top = Math.round(H * 0.36), cx = Math.round(W / 2);
+  groundShade(s, 10, base, W - 18);
+  wall(s, 14, top, W - 28, base - top, DARKBRICK, { kind: "brick", seed: 71 }); flatRoof(s, 6, 18, W - 12, top - 10, R.purple, { seed: 7, deck: DARKBRICK }); ac(s, 20, 30); mast(s, n, W - 30, 6, 30, R.pink);
+  // Foguete de néon no telhado.
+  s.shape(cx - 14, 0, cx + 14, 46, (x, y) => Math.abs(x - cx) < 12 * Math.sin(Math.min(1, (y + 6) / 44) * Math.PI * 0.82), (x, y) => 0.76 - (x - cx + 12) / 40, R.white); for (const k of [-1, 1]) s.poly([[cx + k * 9, 24], [cx + k * 21, 42], [cx + k * 8, 40]], R.red, k < 0 ? 0.8 : 0.5); s.ball(cx, 18, 5, 5, R.cyan); s.poly([[cx - 6, 42], [cx + 6, 42], [cx, 56]], R.gold, 0.8);
+  // Marquise em arco, com lâmpadas em volta.
+  const y0 = top - 32; s.slab(12, y0 - 5, W - 24, 52, R.gold, { r: 9, light: 0.64 }); s.slab(18, y0 + 1, W - 36, 40, R.purple, { r: 6, light: 0.22, edge: 0 });
+  for (let y = y0 + 3; y < y0 + 40; y += 1) for (let x = 20; x < W - 20; x += 1) { const k = Math.abs(((Math.atan2(y - y0 - 52, x - cx) + 7) * 6) % 1 - 0.5); if (k > 0.4 && s.alpha(x, y)) s.px(x, y, R.purple[2]); }
+  eachDot("ARCADE", cx, y0 + 10, 4, (a, b) => s.rect(a - 1, b - 1, 7, 7, INK)); eachDot("ARCADE", cx, y0 + 10, 4, (a, b, r) => { s.rect(a, b, 4, 4, [R.gold[4], R.gold[3], R.copper[4], R.pink[3], R.pink[2]][r]); s.rect(a, b, 4, 1, r < 2 ? R.gold[5] : R.pink[5]); });
+  glow(n, R.pink[3], 11, (g) => eachDot("ARCADE", cx, y0 + 10, 4, (a, b, r) => rect(g, r < 2 ? R.gold[4] : R.pink[4], a, b, 4, 4)));
+  for (let x = 20; x < W - 16; x += 11) for (const y of [y0 - 2, y0 + 44]) { s.ball(x, y, 2.6, 2.6, R.cream); glow(n, R.gold[3], 5, (g) => rect(g, R.gold[5], x - 1, y - 1, 3, 3)); }
+  // Telão com um monstrinho.
+  const tx = 26, ty = top + 26; s.slab(tx - 5, ty - 5, 88, 72, R.steel, { r: 6, light: 0.56 }); s.slab(tx, ty, 78, 62, R.blue, { r: 4, light: 0.1, edge: 0 }); for (let y = ty + 2; y < ty + 60; y += 3) s.tint(tx + 2, y, 74, 1, "rgba(60,100,220,.24)");
+  const bug = ["...1....1...", "....1..1....", "...111111...", "..11211211..", ".1111111111.", ".1.111111.1.", ".1.1....1.1.", "....33.33..."], hue = { 1: R.moss[4], 2: "#ff62a4", 3: R.moss[3] };
+  bug.forEach((row, j) => [...row].forEach((k, i) => { if (hue[k]) { s.rect(tx + 15 + i * 4, ty + 9 + j * 4, 4, 4, hue[k]); if (j < 5 && k === "1") s.rect(tx + 15 + i * 4, ty + 9 + j * 4, 4, 1, R.moss[5]); rect(n, hue[k], tx + 15 + i * 4, ty + 9 + j * 4, 4, 4); } })); for (let i = 0; i < 4; i += 1) s.ball(tx + 14 + i * 16, ty + 51, 2.2, 2.2, R.gold, { out: null });
+  // Entrada com três máquinas.
+  const dx = cx + 24; s.slab(dx - 8, base - 72, 58, 68, R.pink, { r: 8, light: 0.56 }); s.slab(dx - 3, base - 66, 48, 60, R.iron, { r: 5, light: 0.08, edge: 0 }); glow(n, R.pink[3], 10, (g) => { rect(g, R.pink[4], dx - 5, base - 64, 2, 56); rect(g, R.pink[4], dx + 45, base - 64, 2, 56); rect(g, R.pink[4], dx, base - 70, 42, 2); });
+  for (let i = 0; i < 3; i += 1) { const x = dx + i * 15, ramp = [R.cyan, R.red, R.gold][i]; s.slab(x, base - 52, 13, 44, ramp, { r: 2, light: 0.4 }); s.slab(x + 2, base - 45, 9, 11, R.white, { r: 1, light: 0.8 }); s.slab(x + 3, base - 44, 7, 9, ramp, { r: 0, light: 0.8, out: null }); s.slab(x - 1, base - 31, 15, 5, R.iron, { r: 1, light: 0.5 }); s.ball(x + 4, base - 33, 1.8, 1.8, R.red, { out: null }); halo(s, n, x + 2, base - 45, 9, 12, ramp[3]); }
+  s.slab(dx - 11, base - 6, 64, 7, R.stone, { r: 2, light: 0.74 }); pod(s, W - 26, base, { kind: 1, seed: 5, pot: R.purple }); pod(s, cx + 4, base, { kind: 3, seed: 8, pot: R.purple });
+}
+
+function paintLab({ s, n, W, H }) {
+  const base = H - 7, top = Math.round(H * 0.46), cx = Math.round(W / 2);
+  groundShade(s, 10, base, W - 18);
+  wall(s, 14, top, W - 28, base - top, PLASTER.sky, { seed: 81, under: R.stone, wear: 0.05 }); flatRoof(s, 6, 34, W - 12, top - 28, R.white, { seed: 8 });
+  // Observatório.
+  const dx = 74, dy = top - 24; s.drum(dx, dy - 6, 48, 30, R.steel, { ry: 7 }); s.ball(dx, dy - 8, 44, 40, TILE_TEAL); s.shape(dx - 44, dy - 48, dx + 44, dy - 2, (x, y) => ((x - dx) / 43) ** 2 + ((y - dy + 8) / 39) ** 2 < 1 && (Math.abs(Math.abs(x - dx) / Math.sqrt(Math.max(0.05, 1 - ((y - dy + 8) / 39) ** 2)) - 26) < 1), () => 0.24, TILE_TEAL, { out: null });
+  s.shape(dx - 11, dy - 47, dx + 11, dy - 8, (x, y) => Math.abs(x - dx) < 6 + (y - dy + 47) * 0.12, () => 0.1, R.blue); s.limb(dx + 3, dy - 16, 6, dx - 12, dy - 50, 5, R.brass); s.ball(dx - 13, dy - 53, 6, 5, R.gold); s.ball(dx - 13.5, dy - 54, 3.6, 3, R.cyan); s.slab(dx - 49, dy + 2, 98, 7, R.gold, { r: 2, light: 0.7 });
+  // Tubos de energia e antena.
+  for (const [x, ramp] of [[W - 134, R.cyan], [W - 104, R.moss]]) { s.drum(x, 70, 14, 16, R.steel, { ry: 4 }); s.shape(x - 11, 20, x + 11, 76, (a, b) => Math.abs(a - x) < 10.4 && b > 24 - Math.sqrt(Math.max(0, 108 - (a - x) ** 2)) * 0.5, (a, b) => { const u = (a - x) / 10; return (u < -0.5 ? 0.9 : u < 0.2 ? 0.6 : 0.4) + (b < 40 ? 0.12 : 0); }, ramp); for (let i = 0; i < 4; i += 1) s.ball(x - 4 + hash(i, x) * 8, 34 + i * 10, 2, 2, ["#ffffff"], { out: null }); s.drum(x, 14, 13, 13, R.steel, { ry: 4 }); glow(n, ramp[3], 8, (g) => rect(g, ramp[4], x - 7, 30, 13, 40)); }
+  dish(s, W - 50, 42, 24); sign(s, n, "LAB", cx, top - 30, { size: 3, ramp: R.cyan, frame: R.steel });
+  s.slab(12, top + 9, W - 24, 5, R.cyan, { r: 1, light: 0.66 }); glow(n, R.cyan[3], 7, (g) => rect(g, R.cyan[4], 14, top + 11, W - 28, 2));
+  for (let x = 28; x < W - 54; x += 46) if (Math.abs(x + 17 - cx) > 48) win(s, n, x, top + 24, 34, 28, { lit: hash(x, 3) > 0.5, frame: R.steel, box: true, seed: x % 5, curtain: R.cyan });
+  door(s, n, cx, base - 7, 42, 46, { kind: "glass", ramp: R.teal, light: R.cyan, frame: R.steel }); lantern(s, n, cx - 40, base - 46, R.cyan); lantern(s, n, cx + 32, base - 46, R.cyan);
+  s.poly([[W - 40, base - 22], [W - 30, base - 40], [W - 20, base - 22]], R.gold, 0.7); s.rect(W - 31, base - 34, 3, 6, INK).rect(W - 31, base - 26, 3, 2, INK); pod(s, 26, base, { kind: 1, seed: 11 }); pod(s, cx - 58, base, { kind: 3, seed: 12 }); pod(s, cx + 58, base, { kind: 0, seed: 13 });
+}
+
+/** A usina. Bobinas em x 46 e 338, letreiro, janelas e portão são guias para o apagão (plant-art.js). */
+function paintPlant({ s, n, W, H }) {
+  const base = H - 7, top = Math.round(H * 0.5), cx = Math.round(W / 2);
+  groundShade(s, 8, base, W - 14);
+  wall(s, 12, top, W - 24, base - top, BRICK, { kind: "brick", seed: 91 }); flatRoof(s, 4, 38, W - 8, top - 30, R.stone, { deck: R.iron, seed: 9, lip: 11 });
   for (let i = 0; i < 4; i += 1) {
-    const cx2 = bx + 6 + i * 23;
-    rect(c, P.lime[1], cx2, by + 6, 19, bh - 12);
-    rect(c, P.lime[2], cx2, by + 6, 19, 6);
-    rect(c, P.lime[3], cx2 + 2, by + 7, 4, bh - 14);
-    glow(n, P.lime[2], 8, (g) => rect(g, P.lime[2], cx2, by + 6, 19, bh - 12));
+    const x = 100 + i * 48; for (const k of [9, 19, 29]) { s.limb(x + k, 34, 2.4, x + k, 46, 3, R.cream); s.ball(x + k, 32, 3, 3, R.copper); }
+    s.block(x, 44, 38, 50, R.steel, { top: 10, r: 3 }); for (let k = 0; k < 6; k += 1) s.slab(x + 3 + k * 5.6, 58, 4, 30, R.teal, { r: 1, light: 0.52 }); s.slab(x + 11, 66, 16, 12, R.gold, { r: 1, light: 0.7 }); boltMark(s, x + 19, 72, 0.9, R.iron);
+    if (i < 3) s.path([[x + 34, 32], [x + 41, 37], [x + 52, 36], [x + 57, 32]], R.iron[1]);
   }
-  holoSign(c, n, "BATERIAS", cx, wallTop - 22, { size: 2, ramp: P.lime });
-  // Toldo de luz.
-  const ay = wallTop + 14;
-  rect(c, OUT, wx - 4, ay - 1, ww + 8, 12);
-  rect(c, "rgba(95,224,124,.55)", wx - 3, ay, ww + 6, 10);
-  rect(c, P.lime[3], wx - 3, ay, ww + 6, 2);
-  for (let px = wx; px < wx + ww; px += 18) rect(c, P.lime[1], px, ay + 2, 1, 8);
-  led(c, n, wx - 3, ay + 10, ww + 6, 1, P.lime);
-  // Vitrine com pilhas e porta.
-  const vx = wx + 10, vw = Math.round(ww * 0.48), vy = ay + 22;
-  glassWindow(c, n, vx, vy, vw, base - vy - 16, { mullions: 0, sill: false, lit: true });
-  for (let i = 0; i < 5; i += 1) {
-    const px = vx + 6 + i * ((vw - 16) / 5);
-    const color = i % 2 ? P.cyan : P.lime;
-    outlined(c, color[1], px, base - 40, 12, 20);
-    rect(c, color[2], px, base - 40, 12, 4);
-    rect(c, P.white[3], px + 3, base - 43, 6, 3);
-    glow(n, color[2], 4, (g) => rect(g, color[3], px + 2, base - 34, 3, 12));
-  }
-  slidingDoor(c, n, W - wx - 34, base - 7, 30, 42, { ramp: P.lime });
-  wallCharger(c, n, W - wx - 14, base - 36);
+  for (const x of [46, W - 46]) coil(s, n, x, 0, top - 4, { orb: R.cyan, r: 11, rings: [15, 21], width: 8 });
+  s.slab(8, top - 1, W - 16, 8, R.gold, { r: 1, light: 0.64 }); for (let x = 12; x < W - 20; x += 17) s.poly([[x, top + 7], [x + 6, top], [x + 13, top], [x + 7, top + 7]], R.iron, 0.2, { out: null });
+  sign(s, n, "USINA", cx, top + 11, { size: 3, ramp: R.gold, frame: R.steel });
+  // Portão de enrolar.
+  s.slab(cx - 46, base - 66, 92, 62, R.gold, { r: 4, light: 0.58 }); for (let i = 0; i < 6; i += 1) s.poly([[cx - 44 + i * 16, base - 58], [cx - 38 + i * 16, base - 65], [cx - 30 + i * 16, base - 65], [cx - 36 + i * 16, base - 58]], R.iron, 0.2, { out: null }); for (let y = base - 57; y < base - 6; y += 6) s.slab(cx - 40, y, 80, 6, R.steel, { r: 0, light: 0.6, out: R.steel[1] }); s.slab(cx - 46, base - 6, 92, 7, R.stone, { r: 2, light: 0.7 });
+  for (const x of [28, 72, W - 56, W - 100]) win(s, n, x, top + 40, 28, 22, { frame: R.steel, sill: true, lit: x > cx });
+  for (const [x, dir] of [[16, 1], [W - 16, -1]]) { s.limb(x, top + 12, 3.6, x, base - 14, 3.6, R.copper); for (const y of [top + 26, base - 34]) s.slab(x - 5, y, 10, 5, R.steel, { r: 1 }); s.limb(x, base - 22, 3, x + dir * 14, base - 16, 3, R.copper); }
+  for (const x of [32, 52]) s.drum(x, base - 24, 9, 25, x > 40 ? R.gold : R.teal, { ry: 3 }); pod(s, W - 30, base, { kind: 2, seed: 9 });
 }
 
-function paintMarket({ main: c, neon: n, W, H }) {
-  const base = H - 7;
-  const wallTop = Math.round(H * 0.46);
-  const wx = 12, ww = W - 24;
-  const cx = Math.round(W / 2);
-  groundShadow(c, wx, base + 1, ww);
-  panelWall(c, n, wx, wallTop, ww, base - wallTop, WALLS.sand, { seamX: 22, trim: P.orange });
-  curvedRoof(c, n, 4, 16, W - 8, wallTop - 12, ROOFS.coral, { trim: P.yellow, seam: 14 });
-  antenna(c, n, 26, 6, 14, P.yellow);
-  holoSign(c, n, "MERCADO", cx, wallTop - 22, { size: 2, ramp: P.yellow });
-  // Toldo listrado com borda de luz.
-  const ay = wallTop + 12;
-  rect(c, OUT, wx - 6, ay - 1, ww + 12, 16);
-  for (let i = 0; i < ww + 10; i += 10) rect(c, (i / 10) % 2 ? P.white[4] : P.orange[2], wx - 5 + i, ay, Math.min(10, ww + 10 - i), 12);
-  for (let i = 0; i < ww + 10; i += 10) pixelEllipse(c, wx + i, ay + 12, 5, 3, (i / 10) % 2 ? P.white[4] : P.orange[2], 1);
-  rect(c, lightA(0.35), wx - 5, ay, ww + 10, 2);
-  led(c, n, wx - 5, ay + 15, ww + 10, 1, P.yellow);
-  glassWindow(c, n, wx + 10, ay + 26, Math.round(ww * 0.42), base - ay - 40, { lit: true, mullions: 1, sill: false });
-  slidingDoor(c, n, W - wx - 40, base - 7, 30, 40, { ramp: P.orange });
-  // Caixotes de frutas na calçada.
-  for (let i = 0; i < 3; i += 1) {
-    const fx = wx + 6 + i * 26;
-    outlined(c, P.wood[2], fx, base - 16, 22, 12);
-    rect(c, P.wood[3], fx, base - 16, 22, 2);
-    rect(c, P.wood[1], fx, base - 9, 22, 1);
-    for (let j = 0; j < 5; j += 1) {
-      const color = [P.red, P.yellow, P.orange, P.lime, P.magenta][(i + j) % 5];
-      pixelEllipse(c, fx + 3 + j * 4, base - 18, 3, 3, color[2], 1);
-      rect(c, color[4], fx + 2 + j * 4, base - 20, 1, 1);
-    }
-  }
-}
-
-function paintArcade({ main: c, neon: n, W, H }) {
-  const base = H - 7;
-  const wallTop = Math.round(H * 0.36);
-  const wx = 12, ww = W - 24;
-  const cx = Math.round(W / 2);
-  const wall = ["#24144a", "#2f1d62", "#3e2880", "#5638a6", "#7454c8", "#9a7ee0"];
-  groundShadow(c, wx, base + 1, ww);
-  panelWall(c, n, wx, wallTop, ww, base - wallTop, wall, { seamX: 16, trim: P.magenta });
-  flatRoof(c, 6, 12, W - 12, wallTop - 8, wall);
-  // Marquise com lâmpadas.
-  const sy = wallTop - 32, sh = 40;
-  rect(c, OUT, wx + 8, sy - 2, ww - 16, sh + 4);
-  rect(c, P.graphite[0], wx + 10, sy, ww - 20, sh);
-  for (let x = wx + 14; x < wx + ww - 14; x += 8) { rect(c, P.yellow[2], x, sy + 3, 3, 3); rect(c, P.yellow[2], x, sy + sh - 6, 3, 3); }
-  pixelText(c, "ARCADE", cx, sy + 13, 4, P.magenta[3], P.magenta[4]);
-  glow(n, P.magenta[2], 10, (g) => pixelText(g, "ARCADE", cx, sy + 13, 4, P.magenta[3]));
-  glow(n, P.yellow[2], 5, (g) => { for (let x = wx + 14; x < wx + ww - 14; x += 16) { rect(g, P.yellow[4], x, sy + 3, 3, 3); rect(g, P.yellow[4], x + 8, sy + sh - 6, 3, 3); } });
-  // Telão com um robô de pixel.
-  const tx = wx + 12, ty = wallTop + 20, tw = 74, th = 58;
-  rect(c, OUT, tx - 2, ty - 2, tw + 4, th + 4);
-  rect(c, P.metal[2], tx - 1, ty - 1, tw + 2, th + 2);
-  rect(c, "#0b0826", tx, ty, tw, th);
-  for (let y = ty; y < ty + th; y += 2) rect(c, "#15124a", tx, y, tw, 1);
-  const robot = ["..1111..", ".122221.", ".121121.", ".122221.", "..1111..", ".1.11.1.", "1..11..1", "..1..1.."];
-  robot.forEach((row, ry) => [...row].forEach((v, rx) => {
-    if (v === ".") return;
-    const color = v === "1" ? P.cyan[3] : P.yellow[3];
-    rect(c, color, tx + tw / 2 - 20 + rx * 5, ty + 9 + ry * 5, 5, 5);
-    glow(n, v === "1" ? P.cyan[2] : P.yellow[2], 4, (g) => rect(g, color, tx + tw / 2 - 20 + rx * 5, ty + 9 + ry * 5, 5, 5));
-  }));
-  // Entrada com máquinas de fliperama (fica no centro: é a porta do lugar).
-  const dx = cx + 24;
-  rect(c, OUT, dx - 4, base - 66, 48, 60);
-  rect(c, P.magenta[1], dx - 3, base - 65, 46, 58);
-  rect(c, "#100828", dx, base - 62, 40, 55);
-  for (let i = 0; i < 3; i += 1) {
-    const mx = dx + 3 + i * 13;
-    outlined(c, "#3a2f8a", mx, base - 44, 10, 36);
-    rect(c, "#5a4fc0", mx, base - 44, 10, 2);
-    const color = [P.cyan, P.magenta, P.yellow][i];
-    rect(c, color[2], mx + 1, base - 40, 8, 7);
-    glow(n, color[2], 5, (g) => rect(g, color[3], mx + 1, base - 40, 8, 7));
-    rect(c, P.red[2], mx + 4, base - 28, 2, 2);
-  }
-  led(c, n, dx - 3, base - 65, 46, 1, P.magenta);
-  led(c, n, wx, wallTop + 8, ww, 2, P.cyan);
-  plantPod(c, n, W - wx - 12, base, { flower: P.magenta });
-}
-
-function paintLab({ main: c, neon: n, W, H }) {
-  const base = H - 7;
-  const wallTop = Math.round(H * 0.46);
-  const wx = 12, ww = W - 24;
-  const cx = Math.round(W / 2);
-  groundShadow(c, wx, base + 1, ww);
-  panelWall(c, n, wx, wallTop, ww, base - wallTop, WALLS.white, { seamX: 34 });
-  flatRoof(c, 6, 22, W - 12, wallTop - 18);
-  // Cúpula do observatório.
-  const dx = 70, dy = wallTop - 22;
-  pixelEllipse(c, dx, dy, 44, 40, OUT, 1);
-  pixelEllipse(c, dx, dy, 43, 39, P.glass[2], 1);
-  pixelEllipse(c, dx - 5, dy - 5, 34, 30, P.glass[3], 1);
-  pixelEllipse(c, dx - 14, dy - 16, 12, 9, P.glass[4], 1);
-  rect(c, P.glass[5], dx - 20, dy - 22, 5, 2);
-  for (let r = -38; r < 0; r += 1) { const half = Math.round(43 * Math.sqrt(1 - (r / 39) ** 2)); for (const k of [-0.5, 0.5]) rect(c, P.glass[1], dx + half * k, dy + r, 1, 1); }
-  rect(c, OUT, dx - 4, dy - 40, 8, 40);
-  rect(c, P.graphite[3], dx - 3, dy - 40, 6, 40);
-  rect(c, OUT, dx - 48, dy, 96, 26);
-  rect(c, P.metal[4], dx - 47, dy, 94, 24);
-  rect(c, P.metal[5], dx - 47, dy, 94, 1);
-  rect(c, P.metal[2], dx - 47, dy + 20, 94, 4);
-  led(c, n, dx - 44, dy + 12, 88, 1, P.cyan);
-  // Tanques de energia e antena parabólica.
-  for (const tx of [W - 128, W - 100]) {
-    outlined(c, P.white[3], tx, 30, 20, 40);
-    rect(c, P.white[4], tx, 30, 4, 40);
-    rect(c, P.white[1], tx + 16, 30, 4, 40);
-    rect(c, OUT, tx + 6, 38, 8, 24);
-    rect(c, P.cyan[1], tx + 7, 39, 6, 22);
-    rect(c, P.cyan[3], tx + 7, 39, 2, 22);
-    glow(n, P.cyan[2], 6, (g) => rect(g, P.cyan[2], tx + 7, 45, 6, 16));
-  }
-  pixelEllipse(c, W - 46, 46, 22, 15, OUT, 1);
-  pixelEllipse(c, W - 46, 46, 21, 14, P.white[3], 1);
-  pixelEllipse(c, W - 44, 48, 13, 8, P.white[1], 1);
-  rect(c, OUT, W - 46, 58, 3, 20);
-  pixelEllipse(c, W - 44, 46, 3, 3, P.red[2], 1);
-  holoSign(c, n, "LAB", cx, wallTop - 26, { size: 3, ramp: P.cyan });
-  led(c, n, wx, wallTop + 6, ww, 2, P.cyan);
-  for (let x = wx + 14; x < W - wx - 40; x += 44) {
-    if (Math.abs(x + 17 - cx) < 46) continue;
-    glassWindow(c, n, x, wallTop + 22, 34, 28, { mullions: 1, lit: hash(x, 3) > 0.6 });
-  }
-  slidingDoor(c, n, cx, base - 7, 42, 46);
-  wallLamp(c, n, cx - 34, base - 46);
-  wallLamp(c, n, cx + 29, base - 46);
-  outlined(c, P.yellow[2], W - wx - 26, base - 34, 14, 14);
-  rect(c, OUT, W - wx - 20, base - 31, 2, 6);
-  rect(c, OUT, W - wx - 20, base - 23, 2, 2);
-  for (let i = 0; i < 4; i += 1) rect(c, P.metal[1], wx + 8, base - 38 + i * 5, 22, 2);
-}
-
-function paintPlant({ main: c, neon: n, W, H }) {
-  const base = H - 7;
-  const wallTop = Math.round(H * 0.5);
-  const wx = 10, ww = W - 20;
-  const cx = Math.round(W / 2);
-  groundShadow(c, wx, base + 1, ww);
-  panelWall(c, n, wx, wallTop, ww, base - wallTop, P.metal, { seamX: 24, seamY: 26, trim: P.yellow });
-  flatRoof(c, 4, 28, W - 8, wallTop - 24, [...P.graphite, P.graphite[4]]);
-  for (let x = wx; x < wx + ww; x += 14) rect(c, (x / 14) % 2 ? OUT : P.yellow[2], x, wallTop, 14, 5);
-  // Transformadores.
-  for (let i = 0; i < 4; i += 1) {
-    const tx = 104 + i * 46;
-    bevel(c, P.metal, tx, 40, 34, 44, 1);
-    for (let y = 46; y < 80; y += 7) { rect(c, P.metal[1], tx + 3, y, 28, 2); glow(n, P.cyan[2], 4, (g) => rect(g, P.cyan[2], tx + 5, y + 2, 24, 1)); }
-    for (const ix of [tx + 8, tx + 22]) { rect(c, OUT, ix, 33, 4, 8); rect(c, P.metal[4], ix + 1, 33, 2, 7); }
-  }
-  // Bobinas de Tesla com esferas de energia.
-  for (const bx of [46, W - 46]) {
-    rect(c, OUT, bx - 8, 30, 16, wallTop - 28);
-    rect(c, P.metal[3], bx - 7, 30, 14, wallTop - 28);
-    for (let y = 36; y < wallTop - 4; y += 4) { rect(c, "#b8692e", bx - 9, y, 18, 3); rect(c, "#e89a56", bx - 9, y, 5, 1); }
-    for (const [y, rx] of [[32, 20], [22, 14]]) {
-      pixelEllipse(c, bx, y, rx + 1, 6, OUT, 1);
-      pixelEllipse(c, bx, y, rx, 5, P.metal[3], 1);
-      pixelEllipse(c, bx - 2, y - 1, rx - 6, 2, P.metal[5], 1);
-    }
-    pixelEllipse(c, bx, 11, 11, 11, OUT, 1);
-    pixelEllipse(c, bx, 11, 10, 10, P.cyan[2], 1);
-    pixelEllipse(c, bx - 3, 8, 4, 4, P.cyan[4], 1);
-    glow(n, P.cyan[2], 14, (g) => pixelEllipse(g, bx, 11, 10, 10, P.cyan[3], 1));
-  }
-  holoSign(c, n, "USINA", cx, wallTop + 12, { size: 3, ramp: P.yellow });
-  // Portão de enrolar com faixas de perigo.
-  const gw = 80;
-  rect(c, OUT, cx - gw / 2 - 2, base - 58, gw + 4, 52);
-  rect(c, P.metal[2], cx - gw / 2, base - 56, gw, 49);
-  for (let y = base - 55; y < base - 7; y += 4) { rect(c, P.metal[3], cx - gw / 2, y, gw, 2); rect(c, P.metal[1], cx - gw / 2, y + 3, gw, 1); }
-  for (let x = cx - gw / 2; x < cx + gw / 2; x += 10) rect(c, ((x - cx) / 10) % 2 ? OUT : P.yellow[2], x, base - 60, 10, 4);
-  for (const x of [wx + 18, wx + 62, W - wx - 46, W - wx - 90]) glassWindow(c, n, x, wallTop + 40, 28, 22, { mullions: 1 });
-  for (const px of [wx + 6, W - wx - 12]) { outlined(c, P.metal[3], px, wallTop + 8, 6, base - wallTop - 16); led(c, n, px + 2, wallTop + 10, 2, base - wallTop - 20, P.cyan); }
-}
-
-function paintWarehouse({ main: c, neon: n, W, H, seed = 1 }) {
-  const base = H - 7;
-  const wallTop = Math.round(H * 0.46);
-  const wx = 10, ww = W - 20;
-  groundShadow(c, wx, base + 1, ww);
-  panelWall(c, n, wx, wallTop, ww, base - wallTop, P.metal, { seamX: 16 });
-  curvedRoof(c, n, 3, 8, W - 6, wallTop - 4, ROOFS.slate, { seam: 8, trim: P.yellow });
-  for (let x = wx; x < wx + ww; x += 14) rect(c, (x / 14) % 2 ? OUT : P.yellow[2], x, wallTop + 2, 14, 3);
-  const doorW = 66;
-  const cx = W / 2;
-  [cx - doorW - 34, cx, cx + doorW + 34].forEach((dcx, i) => {
-    const dx = Math.round(dcx - doorW / 2);
-    rect(c, OUT, dx - 2, base - 48, doorW + 4, 42);
-    rect(c, P.metal[2], dx, base - 46, doorW, 39);
-    for (let y = base - 45; y < base - 7; y += 4) { rect(c, P.metal[3], dx, y, doorW, 2); rect(c, P.metal[1], dx, y + 3, doorW, 1); }
-    rect(c, P.metal[4], dx, base - 46, doorW, 1);
-    const label = `${seed === 2 ? "B" : "A"}${i + 1}`;
-    holoSign(c, n, label, dx + doorW / 2, base - 72, { size: 2, ramp: P.cyan });
-    led(c, n, dx, base - 50, doorW, 1, P.yellow);
+/** Armazém do porto. Os três portões (centros a cada 100) são guias para a noite da missão 2 (cargo-art.js). */
+function paintWarehouse({ s, n, W, H, seed = 1 }) {
+  const base = H - 7, top = Math.round(H * 0.46), cx = Math.round(W / 2);
+  groundShade(s, 8, base, W - 14);
+  wall(s, 12, top, W - 24, base - top, seed === 2 ? R.teal : R.red, { kind: "plank", seed: 100 + seed }); metalRoof(s, 4, 6, W - 8, top - 2, seed === 2 ? R.teal : R.steel, { seed });
+  for (const x of [66, W - 66]) { s.drum(x, 4, 9, 16, R.steel, { ry: 3 }); s.ball(x, 5, 10, 5, R.iron); }
+  (W < 340 ? [cx - 60, cx + 60] : [cx - 100, cx, cx + 100]).forEach((x, i, list) => {
+    s.slab(x - 38, base - 53, 76, 50, R.wood, { r: 3, light: 0.62 }); for (let y = base - 47; y < base - 6; y += 6) s.slab(x - 32, y, 64, 6, R.steel, { r: 0, light: 0.6, out: R.steel[1] }); s.slab(x - 6, base - 15, 12, 5, R.gold, { r: 1 }); s.slab(x - 38, base - 6, 76, 7, R.stone, { r: 2, light: 0.7 });
+    sign(s, n, `${seed === 2 ? "B" : "A"}${i + 1}`, x, base - 79, { size: 2, ramp: R.gold, frame: R.steel, bulbs: false }); if (i < list.length - 1) lantern(s, n, list.length < 3 ? cx - 5 : x + 45, base - 58);
   });
+  for (const [x, ramp] of [[18, R.wood], [W - 26, R.blue]]) { s.block(x - 8, base - 26, 24, 26, ramp, { top: 8, r: 2 }); s.line(x - 6, base - 9, x + 13, base - 9, ramp[1]); }
 }
 
 const PAINTERS = {
@@ -1024,549 +315,301 @@ const PAINTERS = {
   market: paintMarket, arcade: paintArcade, lab: paintLab, plant: paintPlant, warehouse: paintWarehouse,
 };
 
-/** Cópia de uma tela já pintada. */
-function copyCanvas(source) {
-  const copy = makeCanvas(source.width, source.height);
-  copy.context.drawImage(source, 0, 0);
-  return copy;
-}
-
-/** Desenha um prédio. Devolve a arte de dia, a de noite e a camada de luzes (data URLs), em 1 px = 1 unidade. */
-export function drawProceduralBuilding(building) {
-  const W = Math.round(building.w * T), H = Math.round(building.h * T);
-  const main = makeCanvas(W, H);
-  const neon = makeCanvas(W, H);
-  PAINTERS[building.kind]({ main: main.context, neon: neon.context, W, H, style: building.style || 0, seed: building.seed });
-  const night = copyCanvas(main.canvas);
+/** Pinta um prédio em três telas: de dia, de noite e só as luzes, em 1 px = 1 unidade. */
+export function buildingCanvases(building) {
+  const W = Math.round(building.w * T), H = Math.round(building.h * T), s = new Sculpt(W, H), neon = makeCanvas(W, H);
+  PAINTERS[building.kind]({ s, n: neon.context, W, H, style: building.style || 0, seed: building.seed });
+  const day = s.canvas(), night = copyCanvas(day);
   nightGrade(night.canvas);
-  night.context.globalAlpha = 0.7;
+  for (const [x, y, w, h] of s.lit || []) night.context.drawImage(day, x, y, w, h, x, y, w, h);
+  night.context.globalAlpha = 0.85;
   night.context.drawImage(neon.canvas, 0, 0);
-  return { dayHref: main.canvas.toDataURL(), nightHref: night.canvas.toDataURL(), neonHref: neon.canvas.toDataURL() };
+  return { day, night: night.canvas, neon: neon.canvas };
+}
+/** As mesmas três telas de um prédio, como data URLs (para o mapa). */
+export function drawProceduralBuilding(building) {
+  const { day, night, neon } = buildingCanvases(building);
+  return { dayHref: day.toDataURL(), nightHref: night.toDataURL(), neonHref: neon.toDataURL() };
 }
 
 // ------------------------------------------------------------------ chão
 
-function drawWater(c, width = GW, height = GH) {
-  const w = P.water;
-  rect(c, w[2], 0, 0, width, height);
-  for (let y = 0; y < height; y += 3) {
-    for (let x = (y / 3) % 2 ? 0 : 14; x < width; x += 28) {
-      const v = hash(x, y);
-      if (v < 0.17) { rect(c, w[3], x + v * 30, y, 8 + v * 40, 1); rect(c, w[4], x + v * 30 + 3, y, 4, 1); }
-      else if (v > 0.94) rect(c, w[1], x, y + 1, 16, 2);
-      else if (v > 0.93) rect(c, w[5], x + 8, y, 2, 1);
-    }
+/** Pinta uma área pixel a pixel com uma função de piso (`paint(x, y)`, coordenadas do mapa) e a cola em `c`. */
+function paintArea(c, X, Y, W, H, paint) {
+  X = Math.round(X); Y = Math.round(Y);
+  const { canvas, context } = makeCanvas(W, H), image = context.createImageData(canvas.width, canvas.height), data = image.data;
+  for (let y = 0; y < canvas.height; y += 1) for (let x = 0; x < canvas.width; x += 1) {
+    const color = paint(X + x, Y + y);
+    if (!color) continue;
+    const [r, g, b, a] = rgb(color), i = (y * canvas.width + x) * 4;
+    data[i] = r; data[i + 1] = g; data[i + 2] = b; data[i + 3] = a;
   }
+  context.putImageData(image, 0, 0);
+  c.drawImage(canvas, X, Y);
 }
 
-/** Árvore cheia de folhas: tronco, copa em camadas, tufos e brilho do lado da luz. */
-function drawTree(c, x, bottom, scale = 1, ramp = P.leaf, shadow = true) {
-  const s = (v) => Math.max(1, Math.round(v * scale));
-  if (shadow) pixelEllipse(c, x + s(4), bottom - 1, s(20), s(5), shadeA(0.3), 1);
-  rect(c, OUT, x - s(5), bottom - s(20), s(10), s(20));
-  rect(c, P.trunk[1], x - s(4), bottom - s(20), s(8), s(19));
-  rect(c, P.trunk[2], x - s(4), bottom - s(20), s(2), s(19));
-  rect(c, P.trunk[0], x + s(2), bottom - s(18), s(2), s(17));
-  rect(c, OUT, x - s(8), bottom - s(2), s(16), s(2));
-  const cy = bottom - s(40);
-  pixelEllipse(c, x, cy, s(27), s(24), OUT, 1);
-  pixelEllipse(c, x, cy, s(26), s(23), ramp[0], 1);
-  pixelEllipse(c, x - s(1), cy - s(2), s(24), s(20), ramp[1], 1);
-  pixelEllipse(c, x - s(4), cy - s(5), s(18), s(15), ramp[2], 1);
-  pixelEllipse(c, x - s(8), cy - s(9), s(11), s(9), ramp[3], 1);
-  pixelEllipse(c, x - s(11), cy - s(12), s(5), s(4), ramp[4], 1);
-  for (let i = 0; i < 28; i += 1) {
-    const a = hash(i, scale * 9) * Math.PI * 2, d = hash(i, 3) * 0.9;
-    const px = x + Math.cos(a) * s(24) * d, py = cy + Math.sin(a) * s(20) * d;
-    rect(c, py > cy ? ramp[0] : ramp[3], px, py, s(3), 1);
-    if (i % 3 === 0) rect(c, ramp[5], px - s(6), py - s(4), 1, 1);
-  }
-  for (const [dx, dy] of [[-24, 6], [22, 4], [-12, 20], [14, 18], [26, -6]]) rect(c, ramp[0], x + s(dx), cy + s(dy), s(4), s(2));
-}
+/** LED embutido no chão: aparece de dia e fica aceso na camada de luz. */
+function led(c, n, x, y, w, h, ramp = R.cyan) { rect(c, ramp[1], x - 1, y - 1, w + 2, h + 2); rect(c, ramp[4], x, y, w, h); glow(n, ramp[3], 4, (g) => rect(g, ramp[4], x, y, w, h)); }
 
+const FOREST = [["#0b2434", "#103a40", "#17504a", "#226a52", "#38885c", "#74b878"], ["#0f2a30", "#184438", "#235c40", "#33784a", "#569a52", "#98c868"]];
 function drawForest(c) {
   const landX = CITY_LAND.x0 * T, landY = CITY_LAND.y0 * T, landBottom = CITY_LAND.y1 * T, right = CITY_LAND.x1 * T;
-  rect(c, P.forest[1], 0, 0, right, landY);
-  rect(c, P.forest[1], 0, 0, landX, landBottom);
-  for (let y = 4; y < landBottom + 20; y += 26) {
-    for (let x = -10 + ((y / 26) % 2) * 22; x < right + 10; x += 44) {
-      if (x > landX - 16 && y > landY + 12) continue;
-      const v = hash(x, y);
-      drawTree(c, x + v * 14, y + 26 + v * 6, 0.85 + v * 0.3, P.forest, false);
-    }
+  rect(c, FOREST[0][0], 0, 0, right, landY); rect(c, FOREST[0][0], 0, 0, landX, landBottom);
+  for (let y = 30, row = 0; y < landBottom - 4; y += 27, row += 1) for (let x = -10 + (row % 2) * 24; x < right - 16; x += 47) {
+    if (x > landX - 34 && y > landY - 2) continue;
+    const v = hash(x, y), k = Math.floor(v * 4), px = x + v * 16, py = y + hash(y, x) * 9;
+    if (hash(x, row) > 0.42) tree(k, FOREST[k % 2]).draw(c, px - 44, py - 97); else pine(k % 3, FOREST[0]).draw(c, px - 36, py - 97);
   }
 }
 
-function drawGrass(c) {
-  const { x0, y0, x1, y1 } = CITY_LAND;
-  const g = P.grass;
-  rect(c, g[3], x0 * T, y0 * T, (x1 - x0) * T, (y1 - y0) * T);
-  for (let i = 0; i < 520; i += 1) {
-    const px = x0 * T + hash(i, 1) * (x1 - x0) * T, py = y0 * T + hash(i, 2) * (y1 - y0) * T;
-    pixelEllipse(c, px, py, 18 + hash(i, 3) * 36, 9 + hash(i, 4) * 16, i % 3 ? g[2] : g[4], 2);
-  }
-  for (let y = y0 * T; y < y1 * T; y += 4) {
-    for (let x = x0 * T; x < x1 * T; x += 4) {
-      const v = hash(x, y);
-      if (v < 0.09) { rect(c, g[1], x, y + 1, 1, 3); rect(c, g[1], x + 2, y, 1, 4); rect(c, g[4], x + 1, y + 1, 1, 1); }
-      else if (v > 0.95) { rect(c, g[5], x + 1, y, 1, 2); rect(c, g[4], x + 2, y + 1, 1, 2); }
-      if (v > 0.9972) {
-        const ramp = [P.white, P.yellow, P.magenta, P.cyan][Math.floor(hash(y, x) * 4)];
-        for (const [dx, dy] of [[0, -2], [-2, 0], [2, 0], [0, 2]]) rect(c, ramp[3], x + dx, y + dy, 2, 2);
-        rect(c, P.yellow[3], x, y, 2, 2);
-      }
-    }
-  }
-}
+function inAnyRoad(tx, ty) { return CITY_ROADS.some((road) => tx >= road.x && tx < road.x + road.w && ty >= road.y && ty < road.y + road.h); }
 
-function inAnyRoad(tx, ty) {
-  return CITY_ROADS.some((road) => tx >= road.x && tx < road.x + road.w && ty >= road.y && ty < road.y + road.h);
-}
-
-/** Tile de calçada: quatro placas compostas claras, com juntas e um pino de LED no canto. */
-function drawWalkTile(c, tx, ty, curbs = true) {
-  const x = tx * T, y = ty * T;
-  const p = P.white;
-  for (const [dx, dy] of [[0, 0], [16, 0], [0, 16], [16, 16]]) {
-    const v = hash(tx * 2 + dx, ty * 2 + dy);
-    rect(c, v > 0.82 ? p[1] : p[2], x + dx, y + dy, 16, 16);
-    rect(c, p[3], x + dx, y + dy, 15, 1);
-    rect(c, p[3], x + dx, y + dy, 1, 15);
-    rect(c, p[0], x + dx + 15, y + dy, 1, 16);
-    rect(c, p[0], x + dx, y + dy + 15, 16, 1);
-    if (v < 0.12) { rect(c, p[1], x + dx + 4, y + dy + 6, 5, 1); rect(c, p[1], x + dx + 8, y + dy + 7, 3, 1); }
-  }
-  if ((tx + ty) % 2 === 0) { rect(c, P.cyan[1], x - 1, y - 1, 3, 3); rect(c, P.cyan[3], x, y, 1, 1); }
-  if (!curbs) return;
-  // Meio-fio de metal com luz do lado da rua.
-  const m = P.metal;
-  const ledOn = (tx * 3 + ty) % 2 === 0;
-  if (inAnyRoad(tx, ty + 1)) { rect(c, m[4], x, y + T - 6, T, 1); rect(c, m[3], x, y + T - 5, T, 3); rect(c, m[1], x, y + T - 2, T, 2); if (ledOn) rect(c, P.cyan[3], x + 4, y + T - 4, 12, 1); }
-  if (inAnyRoad(tx, ty - 1)) { rect(c, m[2], x, y, T, 2); rect(c, m[3], x, y + 2, T, 3); rect(c, m[4], x, y + 5, T, 1); if (ledOn) rect(c, P.cyan[3], x + 4, y + 3, 12, 1); }
-  if (inAnyRoad(tx - 1, ty)) { rect(c, m[2], x, y, 2, T); rect(c, m[3], x + 2, y, 3, T); rect(c, m[4], x + 5, y, 1, T); if (ledOn) rect(c, P.cyan[3], x + 3, y + 4, 1, 12); }
-  if (inAnyRoad(tx + 1, ty)) { rect(c, m[4], x + T - 6, y, 1, T); rect(c, m[3], x + T - 5, y, 3, T); rect(c, m[1], x + T - 2, y, 2, T); if (ledOn) rect(c, P.cyan[3], x + T - 4, y + 4, 1, 12); }
-}
-
-function drawSidewalks(c) {
-  const { x0, y0, x1, y1 } = CITY_LAND;
-  const done = new Set();
+/** Uma pedra de meio-fio, com o lado da rua virado para `side` ("down", "up", "left" ou "right"). */
+const curb = (side, k) => sculpt(`curb:${side}:${k}`, side === "down" || side === "up" ? 32 : 9, side === "down" || side === "up" ? 9 : 32, (s) => {
+  const flat = side === "down" || side === "up"; s.rect(0, 0, s.width, s.height, INK);
+  for (const i of [0, 1]) s.slab(flat ? i * 16 : side === "right" ? 0 : 1, flat ? (side === "down" ? 0 : 1) : i * 16, flat ? 16 : 8, flat ? 8 : 16, PAVING, { r: 2, light: 0.7 + (hash(i, k) - 0.5) * 0.18, out: PAVING[0] });
+  if (side === "down") s.rect(0, 6, 32, 2, PAVING[1]);
+});
+function drawSidewalks(c, n) {
+  const { x0, y0, x1, y1 } = CITY_LAND, done = new Set(), paving = pavingTexture();
   const once = (tx, ty) => {
     const key = `${tx},${ty}`;
     if (done.has(key) || inAnyRoad(tx, ty)) return;
     done.add(key);
-    drawWalkTile(c, tx, ty);
   };
-  for (const road of CITY_ROADS) {
-    for (let ty = Math.max(y0, road.y - 1); ty < Math.min(y1, road.y + road.h + 1); ty += 1) {
-      for (let tx = Math.max(x0, road.x - 1); tx < Math.min(x1, road.x + road.w + 1); tx += 1) once(tx, ty);
-    }
-  }
+  for (const road of CITY_ROADS) for (let ty = Math.max(y0, road.y - 1); ty < Math.min(y1, road.y + road.h + 1); ty += 1) for (let tx = Math.max(x0, road.x - 1); tx < Math.min(x1, road.x + road.w + 1); tx += 1) once(tx, ty);
   for (let tx = x0; tx < x1; tx += 1) for (const ty of [y1 - 2, y1 - 1]) once(tx, ty);
   for (let ty = y0; ty < y1; ty += 1) once(x1 - 1, ty);
-}
-
-function crossesOtherRoad(road, tx, ty) {
-  return CITY_ROADS.some((other) => other !== road && tx >= other.x - 1 && tx < other.x + other.w + 1 && ty >= other.y - 1 && ty < other.y + other.h + 1);
-}
-
-function drawRoads(c) {
-  const g = P.graphite;
-  for (const road of CITY_ROADS) {
-    const { X, Y, W, H } = tiles(road);
-    rect(c, g[2], X, Y, W, H);
-    for (let y = Y; y < Y + H; y += 2) for (let x = X; x < X + W; x += 2) {
-      const v = hash(x, y);
-      if (v > 0.88) rect(c, g[3], x, y, 1, 1);
-      else if (v < 0.07) rect(c, g[1], x, y, 2, 1);
-      else if (v > 0.997) rect(c, g[4], x, y, 1, 1);
-    }
+  for (const key of done) {
+    const [tx, ty] = key.split(",").map(Number), x = tx * T, y = ty * T, k = (tx * 3 + ty * 5) % 4;
+    spread(c, paving, x, y, T, T);
+    // A grama invade a beirada da calçada.
+    const wild = (dx, dy) => !done.has(`${tx + dx},${ty + dy}`) && !inAnyRoad(tx + dx, ty + dy) && tx + dx >= x0 && ty + dy >= y0 && tx + dx < x1 && ty + dy < y1;
+    for (const [dx, dy] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) if (wild(dx, dy)) for (let i = 0; i < T; i += 1) { const reach = 1 + Math.round(noise((dx ? y + i : x + i) / 4, dx + dy * 3 + 5, 3) * 5); for (let j = 0; j < reach; j += 1) rect(c, j === reach - 1 ? R.grass[0] : R.grass[2 + ((i + j) % 3 === 0 ? 1 : 0)], dx ? (dx < 0 ? x + j : x + T - 1 - j) : x + i, dy ? (dy < 0 ? y + j : y + T - 1 - j) : y + i, 1, 1); }
+    if (inAnyRoad(tx, ty + 1)) curb("down", k).draw(c, x, y + T - 9); if (inAnyRoad(tx, ty - 1)) curb("up", k).draw(c, x, y);
+    if (inAnyRoad(tx - 1, ty)) curb("left", k).draw(c, x, y); if (inAnyRoad(tx + 1, ty)) curb("right", k).draw(c, x + T - 9, y);
+    if ((tx * 3 + ty) % 4 === 0) { if (inAnyRoad(tx, ty + 1)) led(c, n, x + 10, y + T - 6, 12, 1); else if (inAnyRoad(tx, ty - 1)) led(c, n, x + 10, y + 5, 12, 1); else if (inAnyRoad(tx - 1, ty)) led(c, n, x + 5, y + 10, 1, 12); else if (inAnyRoad(tx + 1, ty)) led(c, n, x + T - 6, y + 10, 1, 12); }
   }
+}
+
+function crossesOtherRoad(road, tx, ty) { return CITY_ROADS.some((other) => other !== road && tx >= other.x - 1 && tx < other.x + other.w + 1 && ty >= other.y - 1 && ty < other.y + other.h + 1); }
+
+const manhole = () => sculpt("manhole", 26, 20, (s) => { s.ball(13, 10, 11, 8, R.iron, { shine: false }); s.ball(13, 10, 8, 5.6, R.steel, { shine: false, bias: -0.1 }); for (let i = -6; i < 7; i += 3) s.line(13 + i, 6, 13 + i, 14, R.iron[1]); });
+const paint = (c, x, y, w, h, color = "#f2ead8") => { for (let j = 0; j < h; j += 1) for (let i = 0; i < w; i += 1) { const v = noise((x + i) / 5, (y + j) / 4, 17); if (v > 0.2) { c.fillStyle = v > 0.36 ? color : "#a59db0"; c.fillRect(x + i, y + j, 1, 1); } } };
+function drawRoads(c, n) {
+  const tar = asphaltTexture();
+  for (const road of CITY_ROADS) { const { X, Y, W, H } = tiles(road); spread(c, tar, X, Y, W, H); }
   for (const road of CITY_ROADS) {
-    const horizontal = road.w > road.h;
-    const wide = (horizontal ? road.h : road.w) >= 4;
-    const { X, Y, W, H } = tiles(road);
-    const length = horizontal ? W : H;
-    const center = horizontal ? Y + H / 2 : X + W / 2;
-    for (let step = 0; step < length; step += 2) {
-      const along = (horizontal ? X : Y) + step;
-      const tx = Math.floor((horizontal ? along : center) / T), ty = Math.floor((horizontal ? center : along) / T);
+    const horizontal = road.w > road.h, wide = (horizontal ? road.h : road.w) >= 4, { X, Y, W, H } = tiles(road), length = horizontal ? W : H, center = horizontal ? Y + H / 2 : X + W / 2;
+    const put = (along, across, long, thick, draw) => (horizontal ? draw(along, across, long, thick) : draw(across, along, thick, long));
+    for (let step = 0; step < length; step += 16) {
+      const along = (horizontal ? X : Y) + step, start = horizontal ? Y : X, end = start + (horizontal ? H : W), tx = Math.floor((horizontal ? along + 8 : center) / T), ty = Math.floor((horizontal ? center : along + 8) / T);
       if (crossesOtherRoad(road, tx, ty)) continue;
-      // Sombra do meio-fio e faixas de rodagem mais gastas.
-      if (horizontal) { rect(c, g[0], along, Y, 2, 3); rect(c, g[0], along, Y + H - 3, 2, 3); rect(c, g[1], along, center - T * 0.75, 2, 6); rect(c, g[1], along, center + T * 0.5, 2, 6); }
-      else { rect(c, g[0], X, along, 3, 2); rect(c, g[0], X + W - 3, along, 3, 2); rect(c, g[1], center - T * 0.75, along, 6, 2); rect(c, g[1], center + T * 0.5, along, 6, 2); }
+      const box = (color) => (x, y, w, h) => rect(c, color, x, y, w, h);
+      put(along, start, 16, 5, box("rgba(10,4,34,.42)")); put(along, end - 3, 16, 3, box("rgba(10,4,34,.3)"));
+      for (const lane of [-0.86, -0.4, 0.4, 0.86]) put(along, center + lane * T * (wide ? 1.2 : 0.9), 16, 5, box("rgba(10,4,34,.12)"));
       if (wide) {
-        // Trilho de energia no meio das avenidas.
-        const seg = step % 24 < 12 ? P.cyan[4] : P.cyan[3];
-        if (horizontal) { rect(c, OUT, along, center - 5, 2, 10); rect(c, P.metal[1], along, center - 4, 2, 8); rect(c, P.cyan[1], along, center - 3, 2, 6); rect(c, seg, along, center - 1, 2, 2); }
-        else { rect(c, OUT, center - 5, along, 10, 2); rect(c, P.metal[1], center - 4, along, 8, 2); rect(c, P.cyan[1], center - 3, along, 6, 2); rect(c, seg, center - 1, along, 2, 2); }
-        if (step % 32 < 16) {
-          if (horizontal) { rect(c, P.white[3], along, Y + 8, 2, 2); rect(c, P.white[3], along, Y + H - 10, 2, 2); }
-          else { rect(c, P.white[3], X + 8, along, 2, 2); rect(c, P.white[3], X + W - 10, along, 2, 2); }
-        }
-      } else if (step % 32 < 16) {
-        if (horizontal) { rect(c, P.white[4], along, center - 1, 2, 2); rect(c, P.white[1], along, center + 1, 2, 1); }
-        else { rect(c, P.white[4], center - 1, along, 2, 2); rect(c, P.white[1], center + 1, along, 1, 2); }
-      }
-      if (step % 192 === 96) {
-        const mx = horizontal ? along : X + 14, my = horizontal ? Y + H - 14 : along;
-        pixelEllipse(c, mx, my, 8, 6, OUT, 1);
-        pixelEllipse(c, mx, my, 7, 5, g[4], 1);
-        for (let i = -4; i <= 4; i += 2) rect(c, g[1], mx + i, my - 3, 1, 6);
-      }
+        // Trilho de energia no meio das avenidas, preso por grampos de latão.
+        put(along, center - 6, 16, 12, box(INK)); put(along, center - 5, 16, 10, box(R.iron[2])); put(along, center - 5, 16, 1, box(R.steel[4])); put(along, center - 3, 16, 6, box(R.cyan[0])); put(along, center - 2, 16, 4, box(R.cyan[2])); put(along, center - 1, 16, 2, box(step % 32 ? R.cyan[4] : R.cyan[5]));
+        put(along, center - 2, 16, 4, (x, y, w, h) => glow(n, R.cyan[3], 5, (g) => rect(g, R.cyan[step % 32 ? 3 : 4], x, y, w, h)));
+        if (step % 64 === 0) put(along, center - 7, 5, 14, (x, y, w, h) => { rect(c, INK, x - 1, y - 1, w + 2, h + 2); rect(c, R.gold[3], x, y, w, h); rect(c, R.gold[5], x, y, horizontal ? 1 : w, horizontal ? h : 1); });
+        if (step % 32 === 0) { put(along, start + 9, 16, 3, (...a) => paint(c, ...a)); put(along, end - 12, 16, 3, (...a) => paint(c, ...a)); }
+      } else if (step % 32 === 0) put(along, center - 1, 17, 3, (...a) => paint(c, ...a, "#ffd35a"));
+      if (step % 224 === 112) manhole().draw(c, horizontal ? along : X + 10, horizontal ? Y + H - 28 : along);
     }
   }
-  // Faixas de pedestre com pontos de luz nos cruzamentos.
-  for (const road of CITY_ROADS) {
-    for (const other of CITY_ROADS) {
-      if (other === road || road.w <= road.h || other.w > other.h) continue;
-      if (other.x + other.w <= road.x || other.x >= road.x + road.w || road.y + road.h <= other.y || road.y >= other.y + other.h) continue;
-      const left = other.x * T, right = (other.x + other.w) * T, top = road.y * T, bottom = (road.y + road.h) * T;
-      const bar = (x, y, w, h) => { rect(c, P.white[4], x, y, w, h); rect(c, P.white[1], x, y + h - 1, w, 1); rect(c, P.white[1], x + w - 1, y, 1, h); };
-      for (let x = left + 4; x < right - 4; x += 10) {
-        if (inAnyRoad(Math.floor(x / T), road.y - 1)) { bar(x, top - 24, 6, 20); rect(c, P.cyan[3], x + 2, top - 26, 2, 1); }
-        if (inAnyRoad(Math.floor(x / T), road.y + road.h)) { bar(x, bottom + 4, 6, 20); rect(c, P.cyan[3], x + 2, bottom + 25, 2, 1); }
-      }
-      for (let y = top + 4; y < bottom - 4; y += 10) {
-        if (inAnyRoad(other.x - 1, Math.floor(y / T))) { bar(left - 24, y, 20, 6); rect(c, P.cyan[3], left - 26, y + 2, 1, 2); }
-        if (inAnyRoad(other.x + other.w, Math.floor(y / T))) { bar(right + 4, y, 20, 6); rect(c, P.cyan[3], right + 25, y + 2, 1, 2); }
-      }
-    }
+  // Faixas de pedestre com tinta gasta.
+  for (const road of CITY_ROADS) for (const other of CITY_ROADS) {
+    if (other === road || road.w <= road.h || other.w > other.h) continue;
+    if (other.x + other.w <= road.x || other.x >= road.x + road.w || road.y + road.h <= other.y || road.y >= other.y + other.h) continue;
+    const left = other.x * T, right = (other.x + other.w) * T, top = road.y * T, bottom = (road.y + road.h) * T;
+    for (let x = left + 7; x < right - 7; x += 13) { if (inAnyRoad(Math.floor(x / T), road.y - 1)) paint(c, x, top - 25, 8, 21); if (inAnyRoad(Math.floor(x / T), road.y + road.h)) paint(c, x, bottom + 4, 8, 21); }
+    for (let y = top + 7; y < bottom - 7; y += 13) { if (inAnyRoad(other.x - 1, Math.floor(y / T))) paint(c, left - 25, y, 21, 8); if (inAnyRoad(other.x + other.w, Math.floor(y / T))) paint(c, right + 4, y, 21, 8); }
   }
 }
 
-function plazaRings(c, cx, cy, from, to) {
-  const p = P.white;
-  for (let ring = from, k = 0; ring > to; ring -= 18, k += 1) {
-    pixelEllipse(c, cx, cy, ring, ring, p[0], 1);
-    pixelEllipse(c, cx, cy, ring - 1, ring - 1, k % 2 ? p[3] : p[2], 1);
-  }
-  for (let i = 0; i < 36; i += 1) {
-    const a = (i * Math.PI) / 18;
-    for (let d = to + 2; d < from - 2; d += 1) rect(c, p[1], cx + Math.cos(a) * d, cy + Math.sin(a) * d, 1, 1);
-  }
+/** Canteiro redondo de pedra com flores. */
+const planter = (k) => sculpt(`planter:${k}`, 46, 38, (s) => { castInto(s, 25, 31, 19, 5); s.drum(23, 14, 18, 19, PAVING, { ry: 8 }); for (let i = 0; i < 6; i += 1) s.line(8 + i * 6, 27, 8 + i * 6, 31, PAVING[1]); s.foliage(23, 18, 15, 11, R.leaf, { seed: k + 4, clump: 5 }); for (let i = 0; i < 9; i += 1) s.put(flower((k + (i % 2)) % 5), Math.round(6 + hash(i, k) * 26), Math.round(6 + hash(k, i) * 15)); });
+const castInto = (s, cx, cy, rx, ry, a = 0.36) => { for (let y = -ry; y < ry; y += 1) { const half = Math.round(rx * Math.sqrt(Math.max(0, 1 - ((y + 0.5) / ry) ** 2))); for (let x = -half; x < half; x += 1) s.px(cx + x, cy + y, `rgba(20,8,48,${a})`); } };
+
+function drawPlaza(c, n) {
+  const cx = CITY_PLAZA.x * T, cy = CITY_PLAZA.y * T, radius = CITY_PLAZA.r * T, pool = CITY_POOL_RADIUS, ROSE = ["#5a2c50", "#84445e", "#b0686a", "#d2907c", "#ecbc98", "#fde4c0"];
+  const sea = seaTexture().getContext("2d").getImageData(0, 0, 384, 384).data;
+  paintArea(c, cx - radius - 5, cy - radius - 5, radius * 2 + 10, radius * 2 + 10, (x, y) => {
+    const dx = x + 0.5 - cx, dy = y + 0.5 - cy, d = Math.hypot(dx, dy), a = Math.atan2(dy, dx) / (Math.PI * 2) + 0.5;
+    if (d > radius + 4) return null;
+    if (d > radius + 3 || Math.abs(d - radius + 9) < 0.7) return INK;
+    if (d < pool) { const i = (((Math.floor(y) % 384) * 384) + (Math.floor(x) % 384)) * 4, k = d > pool - 6 ? 0.66 : d < 34 ? 1.2 : 1; return `rgb(${Math.min(255, sea[i] * k) | 0},${Math.min(255, sea[i + 1] * k) | 0},${Math.min(255, sea[i + 2] * k) | 0})`; }
+    // Anéis de pedra: cada um com as suas pedras, em leque.
+    const edge = d < pool + 11 ? 0 : d > radius - 9 ? 1 : 2, r0 = edge === 0 ? pool : edge === 1 ? radius - 9 : pool + 11, size = edge === 0 ? 11 : edge === 1 ? 13 : 16, ring = Math.floor((d - r0) / size), v = (d - r0) % size;
+    if (Math.abs(d - 121) < 5) return Math.abs(d - 121) > 4 ? INK : Math.abs(d - 121) > 2.6 ? R.gold[dx + dy < 0 ? 4 : 2] : R.cyan[Math.abs(d - 121) < 1.2 ? 5 : 3];
+    const count = Math.max(8, Math.round((Math.PI * 2 * d) / (edge === 2 ? 25 : 20))), n0 = edge === 2 ? Math.round((Math.PI * 2 * (r0 + (ring + 0.5) * size)) / 25) : Math.round((Math.PI * 2 * (r0 + 6)) / 20), u = ((a + ring * 0.037) * n0) % 1, w = (Math.PI * 2 * d) / n0, id = hash(Math.floor((a + ring * 0.037) * n0) % n0, ring, 4 + edge);
+    if (v < 1.1 || u * w < 1.1) return edge === 2 ? ROSE[1] : PAVING[0];
+    const star = edge === 2 && (Math.floor(a * 16 + (ring % 2) * 0.5) % 2) ? PAVING : edge === 2 ? ROSE : PAVING;
+    return tone(star, 0.62 + (id - 0.5) * 0.24 + (noise(x / 6, y / 4, 6) - 0.5) * 0.16 + (v < 2.4 || u * w < 2.4 ? 0.12 : v > size - 1.6 ? -0.12 : 0) - (count > 999 ? 1 : 0) + (edge === 0 ? (-dx - dy) / d * 0.12 : 0));
+  });
+  glow(n, R.cyan[3], 9, (g) => { g.strokeStyle = R.cyan[4]; g.lineWidth = 3; g.beginPath(); g.arc(cx, cy, 121, 0, Math.PI * 2); g.stroke(); });
+  for (let i = 0; i < 24; i += 1) { const a = (i * Math.PI) / 12, x = cx + Math.cos(a) * (radius - 4), y = cy + Math.sin(a) * (radius - 4), ramp = i % 2 ? R.gold : R.cyan; sculpt(`stud:${i % 2}`, 9, 9, (s) => s.ball(4.5, 4.5, 3.4, 3.4, ramp)).draw(c, x - 4, y - 4); glow(n, ramp[3], 5, (g) => rect(g, ramp[4], x - 1, y - 1, 3, 3)); }
+  for (const [i, { x, y }] of CITY_PLANTERS.entries()) planter(i).draw(c, x - 23, y - 24);
 }
 
-function drawPlaza(c) {
-  const cx = CITY_PLAZA.x * T, cy = CITY_PLAZA.y * T, radius = CITY_PLAZA.r * T;
-  pixelEllipse(c, cx, cy, radius + 3, radius + 3, OUT, 1);
-  pixelEllipse(c, cx, cy, radius + 2, radius + 2, P.metal[2], 1);
-  pixelEllipse(c, cx, cy, radius - 2, radius - 2, P.white[2], 1);
-  plazaRings(c, cx, cy, radius - 2, 126);
-  // Anel de energia.
-  pixelEllipse(c, cx, cy, 126, 126, OUT, 1);
-  pixelEllipse(c, cx, cy, 124, 124, P.cyan[2], 1);
-  pixelEllipse(c, cx, cy, 122, 122, P.cyan[4], 1);
-  pixelEllipse(c, cx, cy, 120, 120, P.cyan[2], 1);
-  pixelEllipse(c, cx, cy, 118, 118, OUT, 1);
-  pixelEllipse(c, cx, cy, 117, 117, P.white[2], 1);
-  plazaRings(c, cx, cy, 117, 70);
-  // Luzes amarelas e ciano na borda.
-  for (let i = 0; i < 48; i += 1) {
-    const a = (i * Math.PI) / 24;
-    rect(c, OUT, cx + Math.cos(a) * (radius - 1) - 2, cy + Math.sin(a) * (radius - 1) - 2, 4, 4);
-    rect(c, i % 2 ? P.yellow[3] : P.cyan[3], cx + Math.cos(a) * (radius - 1) - 1, cy + Math.sin(a) * (radius - 1) - 1, 2, 2);
-  }
-  // Canteiros em volta da fonte.
-  for (let i = 0; i < 8; i += 1) {
-    const a = (i * Math.PI) / 4 + Math.PI / 8;
-    const fx = cx + Math.cos(a) * 94, fy = cy + Math.sin(a) * 94;
-    pixelEllipse(c, fx, fy, 15, 11, OUT, 1);
-    pixelEllipse(c, fx, fy, 14, 10, P.white[3], 1);
-    pixelEllipse(c, fx, fy - 1, 11, 7, P.leaf[1], 1);
-    pixelEllipse(c, fx - 2, fy - 3, 7, 4, P.leaf[3], 1);
-    for (let j = 0; j < 4; j += 1) rect(c, [P.magenta, P.yellow, P.cyan, P.white][(i + j) % 4][3], fx - 7 + j * 5, fy - 3 + (j % 2) * 5, 2, 2);
-  }
-  // Fonte de energia em volta do monumento.
-  const fr = CITY_MONUMENT.r * T + 12;
-  pixelEllipse(c, cx, cy, fr + 7, fr + 6, OUT, 1);
-  pixelEllipse(c, cx, cy, fr + 6, fr + 5, P.metal[3], 1);
-  pixelEllipse(c, cx, cy, fr + 4, fr + 3, P.metal[4], 1);
-  pixelEllipse(c, cx, cy, fr, fr - 1, OUT, 1);
-  pixelEllipse(c, cx, cy, fr - 1, fr - 2, P.water[2], 1);
-  pixelEllipse(c, cx - 3, cy - 3, fr - 9, fr - 10, P.water[3], 1);
-  pixelEllipse(c, cx - 2, cy - 2, fr - 22, fr - 23, P.cyan[2], 1);
-  for (let i = 0; i < 10; i += 1) rect(c, P.water[5], cx - 30 + i * 7, cy + 16 - (i % 3) * 16, 5, 1);
-}
-
+const fountain = () => sculpt("court-fountain", 104, 92, (s) => {
+  castInto(s, 56, 76, 47, 13); s.drum(52, 34, 46, 46, PAVING, { ry: 20 }); s.ball(52, 54, 39, 15, R.water, { shine: false, bias: 0.04 }); for (let i = 0; i < 14; i += 1) s.rect(18 + hash(i, 1) * 60, 46 + hash(1, i) * 17, 5, 1, i % 2 ? R.water[5] : R.water[4]);
+  s.drum(52, 34, 6, 24, PAVING, { ry: 3 }); s.ball(52, 34, 21, 7, PAVING); s.ball(52, 32, 17, 4.4, R.water, { shine: false, bias: 0.2 }); for (const k of [-1, 1]) for (let i = 0; i < 18; i += 1) { const t = i / 17; s.rect(52 + k * (18 + t * 8), 34 + t * t * 20, 2, 3, R.water[i % 3 ? 4 : 5]); } for (let i = 0; i < 16; i += 1) s.rect(51 + Math.sin(i) * 1.5, 12 + i, 3, 1, R.water[i % 3 ? 4 : 5]); s.ball(52, 12, 6, 5, R.cyan);
+});
+const MARBLE_A = ["#6a6494", "#8e8ab4", "#b4b2d0", "#d4d4e4", "#ececf2", "#ffffff"], MARBLE_B = ["#3c3a74", "#565896", "#747ab4", "#949cca", "#b6c0de", "#dfe8f4"];
 function drawHqCourt(c) {
-  const { X, Y, W, H } = tiles(CITY_HQ_COURT);
-  for (let y = Y; y < Y + H; y += 16) {
-    for (let x = X; x < X + W; x += 16) {
-      rect(c, ((x + y) / 16) % 2 ? P.metal[3] : P.metal[4], x, y, 16, 16);
-      rect(c, P.metal[5], x, y, 15, 1);
-      rect(c, P.metal[2], x + 15, y, 1, 16);
-      rect(c, P.metal[2], x, y + 15, 16, 1);
-      if ((x / 16 + y / 16) % 4 === 0) rect(c, P.cyan[3], x + 15, y + 15, 2, 2);
-    }
-  }
-  const cx = X + W / 2;
-  rect(c, OUT, cx - 22, Y + H * 0.5 - 2, 44, H * 0.5 + 2);
-  rect(c, P.red[1], cx - 21, Y + H * 0.5, 42, H * 0.5);
-  rect(c, P.red[2], cx - 18, Y + H * 0.5, 36, H * 0.5);
-  rect(c, P.yellow[2], cx - 21, Y + H * 0.5, 2, H * 0.5);
-  rect(c, P.yellow[2], cx + 19, Y + H * 0.5, 2, H * 0.5);
-  for (const fx of [X + W * 0.2, X + W * 0.8]) {
-    const fy = Y + H * 0.7;
-    pixelEllipse(c, fx, fy, 36, 20, OUT, 1);
-    pixelEllipse(c, fx, fy, 35, 19, P.metal[4], 1);
-    pixelEllipse(c, fx, fy, 30, 15, OUT, 1);
-    pixelEllipse(c, fx, fy, 29, 14, P.water[2], 1);
-    pixelEllipse(c, fx - 4, fy - 2, 18, 7, P.water[3], 1);
-    pixelEllipse(c, fx, fy, 8, 4, P.cyan[3], 1);
-    outlined(c, P.metal[4], fx - 3, fy - 16, 6, 14);
-    rect(c, P.cyan[4], fx - 1, fy - 24, 2, 8);
-  }
-  for (const hx of [X + 8, X + W - 24]) hedge(c, hx, Y + H * 0.3, 16, H * 0.64);
+  const { X, Y, W, H } = tiles(CITY_HQ_COURT), cx = X + W / 2;
+  paintArea(c, X, Y, W, H, (x, y) => {
+    const a = x - X, b = y - Y, edge = Math.min(a, b, W - 1 - a, H - 1 - b);
+    if (edge < 1) return INK;
+    if (edge < 8) return edge === 7 ? R.gold[1] : tone(R.gold, 0.62 + (noise(x / 5, y / 5, 2) - 0.5) * 0.2 + (edge < 2 ? 0.16 : edge > 5 ? -0.14 : 0));
+    const u = (a + b) % 32, v = (a - b + 640) % 32, dark = (Math.floor((a + b) / 32) + Math.floor((a - b + 640) / 32)) % 2, vein = Math.abs(noise(x / 24 + dark * 7, y / 15, 5) - 0.5) < 0.02;
+    if (u < 1 || v < 1) return MARBLE_B[0];
+    return tone(dark ? MARBLE_A : MARBLE_B, 0.6 + (noise(x / 11, y / 8, 7) - 0.5) * 0.22 - (vein ? 0.2 : 0) + (u < 3 ? 0.12 : u > 29 ? -0.12 : 0));
+  });
+  // Tapete da porta.
+  paintArea(c, cx - 24, Y + H * 0.5, 48, H * 0.5, (x, y) => { const a = Math.abs(x + 0.5 - cx); return a > 23 ? INK : a > 18 ? R.gold[a > 22 ? 4 : a > 19 ? 3 : 1] : tone(R.red, 0.44 + ((x + y) % 2 ? 0.05 : -0.05) + (noise(x / 8, y / 6, 3) - 0.5) * 0.2); });
 }
 
-/** Cerca viva baixa (vista de cima). */
+/** Cerca viva aparada, com flores. */
 function hedge(c, x, y, w, h) {
-  outlined(c, P.leaf[1], x, y, w, h);
-  rect(c, P.leaf[2], x, y, w, 4);
-  rect(c, P.leaf[3], x + 1, y, Math.max(1, w - 2), 1);
-  for (let i = 0; i < w; i += 3) for (let j = 5; j < h; j += 4) rect(c, (i + j) % 2 ? P.leaf[0] : P.leaf[2], x + i + (j % 8 ? 1 : 0), y + j, 2, 1);
-  rect(c, P.leaf[0], x, y + h - 2, w, 2);
+  w = Math.round(w); h = Math.round(h);
+  sculpt(`hedge:${w}:${h}`, w + 10, h + 18, (s) => {
+    for (let j = 0; j < h; j += 1) for (let i = 0; i < 4; i += 1) s.px(w + 4 + i, j + 12, "rgba(20,8,48,.3)"); for (let i = 0; i < w; i += 1) for (let j = 0; j < 4; j += 1) s.px(i + 8, h + 11 + j, "rgba(20,8,48,.34)");
+    const step = 11, list = []; for (let j = 0; j <= Math.max(0, h - 12); j += step) for (let i = 0; i <= Math.max(0, w - 12); i += step) list.push([i + 9, j + 12]);
+    for (const [i, j] of list) s.foliage(i + (hash(i, j) - 0.5) * 3, j, 9, 9, R.leaf, { seed: i * 3 + j, clump: 4.4, out: null }); s.outline();
+    for (let k = 0; k < (w * h) / 420; k += 1) s.put(flower(k % 2 ? 0 : 1), Math.round(4 + hash(k, 5) * (w - 6)), Math.round(4 + hash(5, k) * (h - 2)));
+  }).draw(c, x - 3, y - 7);
 }
 
 function drawPark(c) {
-  const { X, Y, W, H } = tiles(CITY_PARK);
-  const px = CITY_POND.x * T, py = CITY_POND.y * T, rx = CITY_POND.rx * T, ry = CITY_POND.ry * T;
-  const p = P.white;
-  const path = (x, y, w, h) => {
-    rect(c, p[0], x - 1, y, w + 2, h);
-    rect(c, p[2], x, y, w, h);
-    for (let yy = y; yy < y + h; yy += 12) { rect(c, p[1], x, yy, w, 1); rect(c, p[3], x, yy + 1, w, 1); }
-    rect(c, P.cyan[2], x, y, 1, h);
-    rect(c, P.cyan[2], x + w - 1, y, 1, h);
-  };
-  pixelEllipse(c, px, py, rx + 34, ry + 28, p[0], 1);
-  pixelEllipse(c, px, py, rx + 33, ry + 27, P.cyan[2], 1);
-  pixelEllipse(c, px, py, rx + 31, ry + 25, p[2], 1);
-  path(px - 18, Y, 36, py - Y - ry - 24);
-  path(px - 18, py + ry + 24, 36, Y + H - py - ry - 24);
-  pixelEllipse(c, px, py, rx + 12, ry + 9, P.grass[3], 1);
-  pixelEllipse(c, px, py, rx + 6, ry + 6, OUT, 1);
-  pixelEllipse(c, px, py, rx + 5, ry + 5, P.metal[3], 1);
-  pixelEllipse(c, px, py, rx + 2, ry + 2, P.metal[4], 1);
-  pixelEllipse(c, px, py, rx, ry, P.water[1], 1);
-  pixelEllipse(c, px - 6, py - 4, rx - 14, ry - 10, P.water[2], 1);
-  pixelEllipse(c, px - 10, py - 7, rx - 40, ry - 24, P.water[3], 1);
-  for (let i = 0; i < 12; i += 1) rect(c, P.water[5], px - 80 + i * 14, py - 22 + (i % 3) * 18, 7, 1);
-  for (const [lx, ly] of [[-56, 12], [44, -16], [60, 20], [-24, -24], [10, 26]]) {
-    pixelEllipse(c, px + lx, py + ly, 8, 5, OUT, 1);
-    pixelEllipse(c, px + lx, py + ly, 7, 4, P.leaf[2], 1);
-    rect(c, P.leaf[4], px + lx - 4, py + ly - 2, 4, 1);
-    rect(c, P.water[1], px + lx, py + ly - 2, 3, 3);
-  }
-  rect(c, P.magenta[3], px + 44, py - 20, 3, 3);
-  rect(c, P.magenta[4], px + 45, py - 20, 1, 1);
-  hedge(c, X + 4, Y + 4, px - 24 - X - 4, 12);
-  hedge(c, px + 24, Y + 4, X + W - px - 28, 12);
-  hedge(c, X + 4, Y + H - 16, px - 24 - X - 4, 12);
-  hedge(c, px + 24, Y + H - 16, X + W - px - 28, 12);
-  for (const [fx, fy] of [[X + 56, Y + 44], [X + W - 80, Y + 44], [X + 60, Y + H - 60], [X + W - 88, Y + H - 68]]) {
-    outlined(c, P.white[3], fx, fy, 48, 20);
-    rect(c, P.white[4], fx, fy, 48, 1);
-    rect(c, P.grass[1], fx + 2, fy + 2, 44, 16);
-    for (let i = 0; i < 44; i += 4) for (let j = 2; j < 16; j += 5) rect(c, [P.magenta, P.yellow, P.cyan, P.white][(i + j) % 4][3], fx + 3 + i, fy + 2 + j, 2, 2);
-    rect(c, P.cyan[2], fx, fy + 19, 48, 1);
-  }
+  const { X, Y, W, H } = tiles(CITY_PARK), px = CITY_POND.x * T, py = CITY_POND.y * T, rx = CITY_POND.rx * T, ry = CITY_POND.ry * T, path = cobbleFloor(R.sand, { grout: R.bark, weed: R.grass, size: 11, seed: 4, light: 0.66 });
+  paintMeadow(c, X, Y, W, H, { seed: 9 });
+  paintArea(c, X, Y, W, H, (x, y) => {
+    const dx = x - px, dy = y - py, ring = Math.sqrt((dx / (rx + 34)) ** 2 + (dy / (ry + 28)) ** 2), wob = (noise(x / 6, y / 6, 8) - 0.5) * 5, lane = Math.abs(dx) - 18 - wob, around = (ring - 1) * (ry + 28) - wob, d = Math.min(lane, around);
+    if (d > 2) return null;
+    return d > 0 ? R.grass[0] : d > -2 ? R.sand[0] : path(x, y);
+  });
+  paintPond(c, px, py, rx, ry, { seed: 3 });
+  for (const [i, [fx, fy]] of CITY_FLOWER_BEDS.map(({ x, y }) => [x - 24, y - 10]).entries()) sculpt(`flower-bed:${i}`, 66, 40, (s) => { s.shape(4, 8, 62, 36, (x, y) => ((x - 33) / 28) ** 2 + ((y - 22) / 13) ** 2 < 1, () => 0.34, R.bark, { grain: 0.24 }); for (let k = 0; k < 24; k += 1) { const a = (k / 24) * Math.PI * 2; s.rock(33 + Math.cos(a) * 28, 22 + Math.sin(a) * 13, 4.4, 3.6, R.stone, { seed: k, facets: 4 }); } for (let k = 0; k < 40; k += 1) { const a = hash(k, i) * 6.3, d = Math.sqrt(hash(i, k)) * 0.8; s.put(flower((i + Math.floor(d * 4)) % 5), Math.round(29 + Math.cos(a) * 26 * d), Math.round(15 + Math.sin(a) * 11 * d)); } }).draw(c, fx - 9, fy - 12);
 }
 
-/** Praça da feira: placas escuras com frisos dourados. */
+/** Praça da feira: paralelepípedos quentes com um grande medalhão. */
 function drawMarketSquare(c) {
-  const { X, Y, W, H } = tiles(CITY_MARKET_SQUARE);
-  const g = P.graphite;
-  for (let y = Y; y < Y + H; y += 16) {
-    for (let x = X; x < X + W; x += 16) {
-      const v = hash(x, y);
-      rect(c, v > 0.7 ? g[4] : g[3], x, y, 16, 16);
-      rect(c, P.metal[2], x, y, 15, 1);
-      rect(c, g[1], x + 15, y, 1, 16);
-      rect(c, g[1], x, y + 15, 16, 1);
-    }
-  }
-  for (let x = X + 32; x < X + W; x += 64) rect(c, P.yellow[1], x, Y, 2, H);
-  for (let y = Y + 32; y < Y + H; y += 64) rect(c, P.yellow[1], X, y, W, 2);
-  rect(c, P.metal[3], X, Y, W, 3);
-  rect(c, P.metal[3], X, Y + H - 3, W, 3);
-  rect(c, P.metal[3], X, Y, 3, H);
-  rect(c, P.metal[3], X + W - 3, Y, 3, H);
-  for (let x = X + 8; x < X + W; x += 24) { rect(c, P.yellow[3], x, Y + 1, 4, 1); rect(c, P.yellow[3], x, Y + H - 2, 4, 1); }
+  const { X, Y, W, H } = tiles(CITY_MARKET_SQUARE), stones = cobbleFloor(["#3c2050", "#643a5e", "#925c68", "#bc8474", "#dcae8a", "#f8dcb0"], { grout: R.bark, size: 14, seed: 6, light: 0.52 }), mx = X + W / 2, my = Y + H / 2;
+  paintArea(c, X, Y, W, H, (x, y) => {
+    const edge = Math.min(x - X, y - Y, X + W - 1 - x, Y + H - 1 - y), d = Math.hypot(x - mx, (y - my) * 1.1);
+    if (edge < 9) { const k = (edge === x - X || edge === X + W - 1 - x ? y : x) % 24; return edge < 1 || edge === 8 || k < 1 ? PAVING[0] : tone(PAVING, 0.64 + (hash(Math.floor(((edge === x - X || edge === X + W - 1 - x) ? y : x) / 24), 3) - 0.5) * 0.2 + (edge < 2 || k < 2 ? 0.14 : 0) + (noise(x / 5, y / 4, 4) - 0.5) * 0.14); }
+    if (Math.abs(d - 74) < 3 || Math.abs(d - 58) < 1.6) return tone(R.gold, 0.5 + (noise(x / 5, y / 5, 9) - 0.5) * 0.3);
+    return stones(x, y);
+  });
 }
 
-function drawShore(c) {
-  const { x0, y0, y1, x1 } = CITY_LAND;
-  const bottom = y1 * T, right = x1 * T, left = x0 * T, top = y0 * T;
-  const m = P.metal;
-  rect(c, OUT, left - 2, bottom, right - left + 26, 24);
-  rect(c, m[2], left, bottom + 1, right - left + 24, 21);
-  rect(c, m[4], left, bottom + 1, right - left + 24, 2);
-  rect(c, m[1], left, bottom + 16, right - left + 24, 6);
-  for (let x = left; x < right + 24; x += 32) { rect(c, m[0], x, bottom + 3, 1, 13); rect(c, m[5], x + 3, bottom + 6, 1, 1); rect(c, m[5], x + 3, bottom + 12, 1, 1); }
-  for (let x = left + 6; x < right + 20; x += 16) rect(c, P.cyan[3], x, bottom + 9, 8, 1);
-  rect(c, OUT, right, top, 24, bottom - top + 1);
-  rect(c, m[2], right + 1, top, 21, bottom - top);
-  rect(c, m[4], right + 1, top, 2, bottom - top);
-  rect(c, m[1], right + 16, top, 6, bottom - top);
-  for (let y = top; y < bottom; y += 32) { rect(c, m[0], right + 3, y, 13, 1); rect(c, m[5], right + 6, y + 3, 1, 1); rect(c, m[5], right + 12, y + 3, 1, 1); }
-  for (let y = top + 6; y < bottom; y += 16) rect(c, P.cyan[3], right + 9, y, 1, 8);
-  for (let x = left; x < right + 24; x += 3) if (hash(x, 1) > 0.3) rect(c, P.water[5], x, bottom + 24 + (hash(x, 2) > 0.5 ? 1 : 0), 2, 1);
-  for (let y = top; y < bottom + 24; y += 3) if (hash(y, 3) > 0.3) rect(c, P.water[5], right + 24 + (hash(y, 4) > 0.5 ? 1 : 0), y, 1, 2);
-  for (let x = left; x < right + 24; x += 7) rect(c, P.water[4], x, bottom + 28, 4, 1);
-  for (let y = top; y < bottom + 24; y += 7) rect(c, P.water[4], right + 28, y, 1, 4);
-  // Gradil do calçadão.
-  rect(c, OUT, left, bottom - 9, right - left, 1);
-  rect(c, m[4], left, bottom - 8, right - left, 1);
-  for (let x = left; x < right; x += 16) { rect(c, OUT, x, bottom - 9, 2, 9); rect(c, P.cyan[3], x, bottom - 10, 2, 1); }
+function drawShore(c, n) {
+  const { x0, y0, y1, x1 } = CITY_LAND, bottom = y1 * T, right = x1 * T, left = x0 * T, top = y0 * T;
+  for (let x = 0; x < right + 24; x += 32) seaWall((x / 32) % 3).draw(c, x, bottom);
+  // Muro leste, visto de cima: capa de pedra e a beirada na água.
+  paintArea(c, right, 0, 28, bottom + 2, (x, y) => { const a = x - right, k = y % 30; if (a > 23 + noise(y / 5, 2, 6) * 3) return null; if (a > 21) return R.water[5]; if (a === 0 || a === 13 || k < 1 && a < 14) return INK; return a < 13 ? tone(PAVING, 0.68 + (hash(Math.floor(y / 30), 8) - 0.5) * 0.2 + (a < 3 || k < 3 ? 0.14 : a > 11 ? -0.16 : 0) + (noise(x / 5, y / 5, 3) - 0.5) * 0.14) : tone(R.stone, 0.36 + (hash(Math.floor((y + 13) / 26), 4) - 0.5) * 0.16 - ((y + 13) % 26 < 1.5 ? 0.3 : 0) - (a - 13) * 0.02); });
+  for (let y = top + 30; y < bottom; y += 90) led(c, n, right + 6, y, 2, 14); for (let x = left + 40; x < right; x += 90) led(c, n, x, bottom + 3, 14, 2);
+  // Corrente entre os pilares do calçadão.
+  const post = sculpt("shore-post", 14, 24, (s) => { castInto(s, 8, 20, 6, 2); s.drum(7, 6, 4, 15, R.iron, { ry: 1.6 }); s.ball(7, 5, 4, 4, R.gold); });
+  for (let x = left; x < right - 20; x += 40) { for (let i = 0; i < 40; i += 3) { const y = bottom - 12 + Math.sin((i / 40) * Math.PI) * 5; rect(c, INK, x + i - 1, y - 1, 4, 4); rect(c, i % 2 ? R.steel[4] : R.steel[2], x + i, y, 2, 2); } post.draw(c, x - 7, bottom - 24); }
 }
 
-function drawPier(c, pier = CITY_PIER) {
-  const { X, Y, W, H } = tiles(pier);
-  const m = P.metal;
-  for (let x = X + 12; x < X + W; x += 40) { outlined(c, m[2], x, Y + H, 10, 14); rect(c, m[4], x, Y + H, 2, 14); rect(c, P.water[5], x - 2, Y + H + 14, 14, 1); }
-  rect(c, OUT, X - 1, Y - 1, W + 2, H + 2);
-  for (let y = Y; y < Y + H; y += 32) {
-    for (let x = X; x < X + W; x += 32) {
-      rect(c, m[3], x, y, 32, 32);
-      rect(c, m[4], x, y, 31, 1);
-      rect(c, m[4], x, y, 1, 31);
-      rect(c, m[1], x + 31, y, 1, 32);
-      rect(c, m[1], x, y + 31, 32, 1);
-      for (let dy = 4; dy < 30; dy += 6) for (let dx = 4 + (dy % 12 ? 3 : 0); dx < 30; dx += 6) { rect(c, m[2], x + dx, y + dy, 2, 1); rect(c, m[4], x + dx, y + dy - 1, 1, 1); }
-    }
-  }
-  for (let x = X; x < X + W; x += 8) rect(c, ((x - X) / 8) % 2 ? OUT : P.yellow[2], x, Y + H - 5, 8, 5);
-  for (let y = Y; y < Y + H; y += 8) rect(c, ((y - Y) / 8) % 2 ? OUT : P.yellow[2], X + W - 5, y, 5, 8);
-  for (let x = X + 16; x < X + W - 8; x += 32) { rect(c, P.cyan[3], x, Y + 3, 4, 2); rect(c, P.cyan[1], x - 1, Y + 5, 6, 1); }
-  for (const [bx, by] of [[X + 10, Y + H - 18], [X + W - 20, Y + H - 18], [X + W - 20, Y + 10]]) {
-    pixelEllipse(c, bx + 4, by + 4, 7, 6, OUT, 1);
-    pixelEllipse(c, bx + 4, by + 4, 6, 5, m[1], 1);
-    pixelEllipse(c, bx + 3, by + 3, 3, 2, m[3], 1);
-    rect(c, P.yellow[2], bx + 2, by, 4, 1);
-  }
+/** Cais de tábuas grossas sobre estacas, com cabeços e pneus. */
+export function drawPier(c, pier = CITY_PIER, n = null) {
+  const { X, Y, W, H } = tiles(pier), planks = plankFloor(R.wood, { board: 11, seed: 5, light: 0.56, wear: 0.1 });
+  const pile = sculpt("pier-pile", 18, 30, (s) => { s.drum(9, 2, 6.4, 25, R.darkwood, { ry: 2.4 }); s.rect(3, 20, 12, 4, R.moss[1]).rect(1, 26, 16, 1, R.water[5]); }), tyre = sculpt("pier-tyre", 20, 20, (s) => { s.ball(10, 10, 8.4, 8.4, R.iron, { shine: false }); s.ball(10, 10, 3.8, 3.8, R.darkwood, { shine: false, bias: -0.3 }); s.px(5, 5, R.iron[5]).px(6, 4, R.iron[5]); });
+  for (let x = X + 8; x < X + W - 8; x += 40) pile.draw(c, x, Y + H - 4);
+  paintArea(c, X, Y - 1, W + 1, H + 10, (x, y) => { const a = x - X, b = y - Y; if (b < 0 || a >= W || b >= H + 8) return INK; if (b >= H) return b === H ? INK : tone(R.wood, 0.4 - (b - H) * 0.03 + (noise(x / 13, y, 3) - 0.5) * 0.24); return planks(y - Y, x - X); });
+  // Vigas de borda, tintas com faixa amarela no lado do mar.
+  sculpt(`pier-rim:${W}:${H}`, W, H, (s) => { s.slab(0, 0, W, 6, R.wood, { r: 1, light: 0.76 }); s.slab(0, H - 8, W, 8, R.gold, { r: 1, light: 0.64 }); for (let x = 4; x < W - 10; x += 18) s.poly([[x, H - 1], [x + 6, H - 8], [x + 13, H - 8], [x + 7, H - 1]], R.iron, 0.2, { out: null }); s.slab(W - 8, 0, 8, H, R.gold, { r: 1, light: 0.6 }); for (let y = 4; y < H - 10; y += 18) s.poly([[W - 7, y + 7], [W, y], [W, y + 7], [W - 7, y + 14]], R.iron, 0.2, { out: null }); }).draw(c, X, Y);
+  for (let x = X + 28; x < X + W - 20; x += 80) tyre.draw(c, x, Y + H - 7);
+  for (let x = X + 24; x < X + W - 20; x += 64) led(c, n, x, Y + 2, 10, 2, R.gold);
+  const bollard = sculpt("pier-bollard", 26, 28, (s) => { castInto(s, 14, 23, 10, 3); s.drum(13, 8, 6, 16, R.iron, { ry: 2.4 }); s.ball(13, 8, 9, 5, R.iron); for (const y of [15, 18]) s.path([[7, y], [10, y + 2], [16, y + 2], [19, y]], R.sand[4]).path([[7, y + 1], [10, y + 3], [16, y + 3], [19, y + 1]], R.sand[1]); });
+  // No cais da cidade, a colisão destes cabeços é CITY_BOLLARDS (city-map.js).
+  for (const [bx, by] of [[X + 14, Y + H - 14], [X + W - 16, Y + H - 14], [X + W - 16, Y + 14]]) bollard.draw(c, bx - 13, by - 20);
 }
 
-function drawFence(c) {
+const fencePost = () => sculpt("fence-post", 20, 42, (s) => { castInto(s, 12, 38, 8, 3); s.drum(10, 14, 5, 25, R.iron, { ry: 2 }); s.slab(3, 34, 14, 6, R.stone, { r: 1 }); s.drum(10, 11, 6, 6, R.gold, { ry: 2 }); s.ball(10, 7, 5, 5, R.cyan); });
+function drawFence(c, n) {
   const left = CITY_LAND.x0 * T, top = CITY_LAND.y0 * T, right = CITY_LAND.x1 * T, bottom = CITY_LAND.y1 * T;
-  // Cerca de energia: postes de metal com raios de luz entre eles.
-  rect(c, shadeA(0.3), left, top, right - left, 4);
-  for (const y of [top - 16, top - 8]) { rect(c, P.cyan[1], left, y - 1, right - left, 3); rect(c, P.cyan[3], left, y, right - left, 1); }
-  for (const x of [left - 12, left - 5]) { rect(c, P.cyan[1], x - 1, top, 3, bottom - top); rect(c, P.cyan[3], x, top, 1, bottom - top); }
-  for (let x = left; x <= right; x += 64) {
-    bevel(c, P.metal, x - 3, top - 26, 7, 26, 1);
-    rect(c, P.cyan[3], x - 3, top - 29, 7, 3);
-    rect(c, P.cyan[4], x - 1, top - 28, 3, 1);
-  }
-  for (let y = top; y <= bottom; y += 64) {
-    bevel(c, P.metal, left - 12, y - 20, 9, 20, 1);
-    rect(c, P.cyan[3], left - 12, y - 23, 9, 3);
-  }
+  rect(c, "rgba(20,8,48,.3)", left, top, right - left, 4);
+  const wire = (x, y, w, h) => { rect(c, R.cyan[1], x, y, w + (h > 1 ? 1 : 0), h + (w > 1 ? 1 : 0)); rect(c, R.cyan[4], x, y, w, h); glow(n, R.cyan[3], 5, (g) => rect(g, R.cyan[4], x, y, w, h)); };
+  for (const base of [top - 17, top - 9]) for (let x = left; x < right; x += 4) wire(x, base + Math.round(Math.sin((((x - left) % 64) / 64) * Math.PI) * 3), 4, 1);
+  for (const base of [left - 12, left - 5]) for (let y = top; y < bottom; y += 4) wire(base + Math.round(Math.sin((((y - top) % 64) / 64) * Math.PI) * 2), y, 1, 4);
+  for (let y = top; y <= bottom; y += 64) fencePost().draw(c, left - 18, y - 32);
+  for (let x = left; x <= right; x += 64) { fencePost().draw(c, x - 10, top - 36); glow(n, R.cyan[3], 8, (g) => rect(g, R.cyan[4], x - 2, top - 31, 4, 5)); }
 }
 
-const CANOPIES = [P.cyan, P.magenta, P.yellow];
-
-function drawStall(c, stall) {
-  const X = stall.x * T, Y = stall.y * T, W = 3 * T, H = 2 * T;
-  const ramp = CANOPIES[stall.color];
-  rect(c, shadeA(0.32), X + 4, Y + H - 2, W, 5);
-  // Balcão de metal com tela e produtos.
-  outlined(c, P.white[3], X + 2, Y + 30, W - 4, H - 31);
-  rect(c, P.white[4], X + 2, Y + 30, W - 4, 2);
-  rect(c, P.white[1], X + 2, Y + H - 4, W - 4, 3);
-  rect(c, OUT, X + W / 2 - 10, Y + 40, 20, 10);
-  rect(c, ramp[1], X + W / 2 - 9, Y + 41, 18, 8);
-  rect(c, ramp[3], X + W / 2 - 9, Y + 41, 18, 2);
-  for (let i = 0; i < 8; i += 1) {
-    const color = [P.red, P.yellow, P.orange, P.lime, P.cyan, P.magenta][(i + stall.color) % 6];
-    pixelEllipse(c, X + 9 + i * 11, Y + 29, 4, 4, OUT, 1);
-    pixelEllipse(c, X + 9 + i * 11, Y + 29, 3, 3, color[2], 1);
-    rect(c, color[4], X + 7 + i * 11, Y + 27, 1, 1);
-  }
-  // Postes e toldo de luz translúcido.
-  rect(c, OUT, X + 3, Y + 8, 3, 23);
-  rect(c, OUT, X + W - 6, Y + 8, 3, 23);
-  rect(c, OUT, X - 4, Y - 2, W + 8, 16);
-  rect(c, ramp[1], X - 3, Y - 1, W + 6, 14);
-  for (let x = X - 3; x < X + W + 3; x += 12) { rect(c, ramp[2], x, Y - 1, 6, 14); rect(c, ramp[3], x, Y - 1, 6, 2); }
-  rect(c, lightA(0.3), X - 3, Y - 1, W + 6, 1);
-  rect(c, ramp[4], X - 3, Y + 12, W + 6, 1);
-}
+const CANOPIES = [R.teal, R.pink, R.gold];
+/** Barraca da feira, com balcão de madeira, mercadorias e bandeirinhas. */
+const stallPiece = (color) => sculpt(`stall:${color}`, 118, 88, (s) => {
+  const ramp = CANOPIES[color], x = 11, y = 14; castInto(s, 62, 78, 53, 7);
+  for (const a of [x + 2, x + 90]) s.limb(a, y + 8, 2.2, a, y + 44, 2.2, R.wood); s.rect(x + 5, y + 14, 84, 20, "rgba(20,8,48,.5)");
+  s.block(x, y + 29, 94, 36, R.wood, { top: 13, r: 2 }); for (let a = x + 9; a < x + 92; a += 10) s.line(a, y + 44, a, y + 63, R.wood[1]);
+  const goods = [[R.red, R.copper, R.gold, R.leaf], [R.purple, R.pink, R.cyan, R.gold], [R.gold, R.brass, R.red, R.cream]][color];
+  for (let i = 0; i < 4; i += 1) { s.slab(x + 4 + i * 22, y + 30, 20, 10, R.darkwood, { r: 1, light: 0.4 }); for (let k = 0; k < 7; k += 1) s.ball(x + 8 + i * 22 + (k % 4) * 4, y + 31 + Math.floor(k / 4) * 4, 3.2, 3, goods[i]); }
+  s.slab(x + 34, y + 46, 26, 13, R.cream, { r: 2, light: 0.84 }); if (color === 0) { s.ball(x + 47, y + 53, 4, 4, R.red); s.px(x + 48, y + 48, R.leaf[3]); } else if (color === 1) boltMark(s, x + 47, y + 52.5, 1.1, R.pink); else s.ball(x + 47, y + 53, 4.4, 3, R.gold);
+  awning(s, x - 1, y - 4, 96, 17, ramp, R.cream, { stripe: 12, flare: 6 }); for (const a of [x + 2, x + 92]) { s.ball(a, y - 6, 3.4, 3.4, R.gold); }
+  for (let i = 0; i < 8; i += 1) s.poly([[x + 5 + i * 11, y + 20], [x + 12 + i * 11, y + 20], [x + 8.5 + i * 11, y + 27]], [R.red, R.cyan, R.gold, R.leaf][i % 4], 0.7);
+});
+function drawStall(c, stall) { stallPiece(stall.color).draw(c, stall.x * T - 11, stall.y * T - 10); }
 
 /** Contêiner de carga; `x`, `y` é o canto de baixo à esquerda da área sólida. */
-function drawCrate(c, x, y, color) {
-  const ramp = [P.red, ["#1d3a6a", "#2a5296", "#3a6ec0", "#5c94e0", "#9cc4ff"], ["#1d5a3a", "#2a7a4c", "#3a9a5e", "#5cbe7a", "#9ce4a8"]][color];
-  rect(c, shadeA(0.32), x + 4, y + 8, 88, 5);
-  outlined(c, ramp[1], x - 4, y - 44, 88, 52);
-  for (let i = 2; i < 88; i += 6) { rect(c, ramp[0], x - 4 + i, y - 36, 1, 42); rect(c, ramp[2], x - 3 + i, y - 36, 1, 42); }
-  rect(c, ramp[3], x - 4, y - 44, 88, 2);
-  rect(c, ramp[2], x - 4, y - 42, 88, 6);
-  rect(c, ramp[0], x - 4, y + 5, 88, 3);
-  outlined(c, P.white[3], x + 28, y - 26, 24, 10);
-  rect(c, OUT, x + 31, y - 23, 18, 1);
-  rect(c, OUT, x + 31, y - 20, 12, 1);
-  for (const cxp of [x - 1, x + 77]) { rect(c, P.metal[3], cxp, y - 42, 4, 48); rect(c, P.metal[5], cxp, y - 42, 1, 48); }
+export function drawCrate(c, x, y, color) {
+  sculpt(`yard-container:${color}`, 104, 70, (s) => {
+    const ramp = [R.red, R.blue, R.leaf][color]; castInto(s, 56, 62, 46, 6); s.block(6, 4, 88, 56, ramp, { top: 18, r: 3, light: 0.46 });
+    for (let i = 0; i < 9; i += 1) s.rect(12 + i * 9, 7, 3, 12, ramp[2]).rect(15 + i * 9, 7, 1, 12, ramp[5]); for (let i = 0; i < 13; i += 1) s.rect(11 + i * 6, 26, 2, 29, ramp[1]).rect(13 + i * 6, 26, 1, 29, ramp[4]);
+    for (let i = 0; i < 3; i += 1) { const a = 20 + hash(i, color) * 60, b = 44 + hash(color, i) * 10; s.shape(a - 9, b - 5, a + 9, b + 5, (p, q) => ((p - a) / 8) ** 2 + ((q - b) / 4) ** 2 < 0.4 + noise(p / 3, q / 3, i) * 0.8, () => 0.4, R.copper, { out: null }); }
+    s.slab(34, 30, 32, 18, R.cream, { r: 2, light: 0.84 }); boltMark(s, 43, 39, 1.3, ramp); for (let i = 0; i < 3; i += 1) s.rect(51, 34 + i * 4, 11 - i * 3, 1, R.slate[2]);
+    for (const a of [6, 86]) for (const b of [4, 21, 52]) { s.slab(a, b, 8, 8, R.steel, { r: 1, light: 0.64 }); s.rect(a + 3, b + 3, 2, 2, INK); }
+  }).draw(c, x - 10, y - 48);
 }
 
+const benchPiece = () => sculpt("park-bench", 66, 42, (s) => { castInto(s, 35, 36, 28, 4); for (const x of [10, 50]) { s.limb(x, 14, 2, x, 36, 2.4, R.iron); s.limb(x + 5, 26, 2, x + 5, 37, 2.2, R.iron); } for (const y of [5, 12]) s.slab(4, y, 58, 6, R.wood, { r: 2, light: 0.66 }); for (const y of [21, 26]) s.slab(3, y, 60, 5, R.wood, { r: 2, light: 0.74 }); for (const x of [10, 50]) for (const y of [7, 14]) s.ball(x, y + 1, 1.3, 1.3, R.gold, { out: null, shine: false }); });
 function drawGroundProps(c) {
   for (const prop of CITY_PROPS) {
     const x = (prop.x * TILE) / GROUND_SCALE, y = (prop.y * TILE) / GROUND_SCALE;
-    if (prop.kind === "bench") {
-      rect(c, shadeA(0.3), x - 24, y - 2, 54, 4);
-      outlined(c, P.wood[3], x - 26, y - 20, 52, 6);
-      rect(c, P.wood[4], x - 26, y - 20, 52, 1);
-      for (let i = 0; i < 52; i += 8) rect(c, P.wood[2], x - 26 + i, y - 20, 1, 6);
-      outlined(c, P.wood[2], x - 26, y - 11, 52, 6);
-      rect(c, P.wood[3], x - 26, y - 11, 52, 1);
-      outlined(c, P.metal[2], x - 22, y - 5, 4, 6);
-      outlined(c, P.metal[2], x + 18, y - 5, 4, 6);
-      rect(c, P.cyan[3], x - 20, y - 4, 40, 1);
-    } else if (prop.kind === "crate") drawCrate(c, x, y, prop.color);
+    if (prop.kind === "bench") benchPiece().draw(c, x - 33, y - 35); else if (prop.kind === "crate") drawCrate(c, x, y, prop.color);
   }
 }
 
-/** Caminho de placas de luz da porta de cada casa até a calçada, e flores no jardim. */
+/** Lajotas da porta de cada casa até a calçada, caixa de correio e canteiro. */
 function drawYards(c) {
   for (const b of CITY_BUILDINGS) {
     if (b.kind !== "house") continue;
-    const door = buildingDoor(b);
-    const dx = door.x / GROUND_SCALE, dy = b.bottom * T;
-    for (let i = 0; i < 3; i += 1) {
-      const sx = dx + (i % 2 ? 2 : -2), sy = dy + 8 + i * 11;
-      pixelEllipse(c, sx, sy, 9, 4, OUT, 1);
-      pixelEllipse(c, sx, sy, 8, 3, P.white[2], 1);
-      rect(c, P.white[4], sx - 5, sy - 2, 8, 1);
-      rect(c, P.cyan[3], sx - 1, sy + 1, 3, 1);
-    }
-    const fx = b.x * T + 12, fy = dy + 8;
-    for (let i = 0; i < 6; i += 1) {
-      rect(c, P.leaf[1], fx + i * 6, fy + 2, 5, 3);
-      rect(c, P.leaf[3], fx + i * 6, fy + 2, 5, 1);
-      rect(c, [P.magenta, P.yellow, P.cyan, P.white][(i + Math.round(b.x)) % 4][3], fx + i * 6 + 1, fy, 2, 2);
-    }
+    const dx = buildingDoor(b).x / GROUND_SCALE, dy = b.bottom * T;
+    for (let i = 0; i < 3; i += 1) sculpt(`yard-stone:${i}`, 28, 16, (s) => { castInto(s, 15, 9, 12, 5, 0.26); s.rock(13, 7, 11, 5.6, PAVING, { seed: i + 2, facets: 4, rough: 0.12 }); }).draw(c, dx - 14 + (i % 2 ? 3 : -3), dy + 2 + i * 12);
+    const kind = Math.round(b.x) % 5;
+    for (let i = 0; i < 9; i += 1) flower((kind + (i % 2)) % 5).draw(c, b.x * T + 10 + i * 7 + (hash(i, kind) - 0.5) * 4, dy + 5 + (hash(kind, i)) * 6);
   }
+  for (const { x, y } of CITY_MAILBOXES) sculpt("mailbox", 20, 30, (s) => { castInto(s, 11, 26, 7, 3); s.limb(9, 14, 1.8, 9, 26, 1.8, R.wood); s.slab(3, 4, 14, 11, R.red, { r: 4, light: 0.62 }); s.rect(6, 9, 7, 1, INK); s.rect(16, 3, 2, 6, R.gold[3]); }).draw(c, x, y);
 }
 
 /** Desenha o chão inteiro de Ampéria (o que fica sempre embaixo do personagem), de dia e de noite. */
 export function drawCityGround() {
-  const { canvas, context } = makeCanvas(GW, GH);
-  drawWater(context);
-  drawForest(context);
-  drawGrass(context);
-  drawHqCourt(context);
-  drawSidewalks(context);
-  drawRoads(context);
-  drawMarketSquare(context);
-  drawPark(context);
-  drawPlaza(context);
-  drawYards(context);
-  drawShore(context);
-  drawPier(context);
-  drawFence(context);
-  for (const stall of CITY_STALLS) drawStall(context, stall);
-  drawGroundProps(context);
+  const { canvas, context: c } = makeCanvas(GW, GH), lights = makeCanvas(GW, GH), n = lights.context, { x0, y0, x1, y1 } = CITY_LAND;
+  spread(c, seaTexture(), 0, 0, GW, GH);
+  drawForest(c);
+  paintMeadow(c, x0 * T, y0 * T, (x1 - x0) * T, (y1 - y0) * T, { seed: 2 });
+  drawHqCourt(c);
+  drawSidewalks(c, n);
+  drawRoads(c, n);
+  drawMarketSquare(c);
+  drawPark(c);
+  drawPlaza(c, n);
+  drawYards(c);
+  for (const { x, y, w, h } of CITY_HEDGES) hedge(c, x, y, w, h);
+  drawShore(c, n);
+  drawPier(c, CITY_PIER, n);
+  drawFence(c, n);
+  for (const stall of CITY_STALLS) drawStall(c, stall);
+  drawGroundProps(c);
   const night = copyCanvas(canvas);
   nightGrade(night.canvas);
+  night.context.drawImage(lights.canvas, 0, 0);
   drawNightLights(night.context);
   return { day: canvas, night: night.canvas };
 }
@@ -1575,168 +618,75 @@ export function drawCityGround() {
 function drawNightLights(c) {
   for (const prop of CITY_PROPS) {
     const x = (prop.x * TILE) / GROUND_SCALE, y = (prop.y * TILE) / GROUND_SCALE;
-    if (prop.kind === "lamp") lightPool(c, x + 9, y - 4, 46, 24, P.cyan[2], 0.085, 3);
-    else if (prop.kind === "signal") lightPool(c, x, y - 2, 20, 10, P.red[2], 0.09, 2);
+    if (prop.kind === "lamp") lightPool(c, x + 9, y - 4, 52, 27, R.gold[3], 0.075, 4);
+    else if (prop.kind === "signal") lightPool(c, x, y - 2, 20, 10, R.red[3], 0.09, 2);
   }
-  for (const building of CITY_BUILDINGS) {
-    const door = buildingDoor(building);
-    lightPool(c, door.x / GROUND_SCALE, (door.y - 12) / GROUND_SCALE, building.w * 5, 16, P.lit[3], 0.07, 3);
-  }
-  for (const stall of CITY_STALLS) {
-    lightPool(c, (stall.x + 1.5) * T, (stall.y + 1.4) * T, 64, 30, CANOPIES[stall.color][2], 0.07, 3);
-  }
+  for (const building of CITY_BUILDINGS) { const door = buildingDoor(building); lightPool(c, door.x / GROUND_SCALE, (door.y - 12) / GROUND_SCALE, building.w * 5, 16, "#f0b964", 0.07, 3); }
+  for (const stall of CITY_STALLS) lightPool(c, (stall.x + 1.5) * T, (stall.y + 1.4) * T, 64, 30, CANOPIES[stall.color][3], 0.07, 3);
   // A praça do monumento brilha em volta da bobina.
-  lightPool(c, CITY_MONUMENT.x * T, CITY_MONUMENT.y * T, 150, 110, P.yellow[3], 0.035, 6);
+  lightPool(c, CITY_MONUMENT.x * T, CITY_MONUMENT.y * T, 150, 110, R.gold[4], 0.035, 6);
 }
 
 // ------------------------------------------------------------------ enfeites altos e carros (1 px = 1 unidade)
 
-const SPRITES = {
-  lamp: { width: 30, height: 84, anchorX: 12, anchorY: 82, paint: (c) => {
-    c.globalAlpha = 0.18; pixelEllipse(c, 21, 14, 9, 8, P.cyan[3], 1); c.globalAlpha = 0.3; pixelEllipse(c, 21, 14, 5, 4, P.cyan[4], 1); c.globalAlpha = 1;
-    rect(c, shadeA(0.3), 7, 80, 18, 3);
-    outlined(c, P.graphite[3], 6, 74, 12, 7);
-    rect(c, P.graphite[4], 6, 74, 12, 1);
-    rect(c, OUT, 9, 14, 6, 61);
-    rect(c, P.graphite[3], 10, 14, 4, 61);
-    rect(c, P.metal[2], 10, 14, 1, 61);
-    rect(c, P.cyan[2], 10, 50, 4, 3);
-    rect(c, P.cyan[4], 10, 50, 1, 1);
-    rect(c, OUT, 10, 8, 18, 5);
-    rect(c, P.graphite[3], 11, 9, 16, 3);
-    rect(c, P.metal[2], 11, 9, 16, 1);
-    rect(c, OUT, 15, 12, 13, 3);
-    rect(c, P.cyan[3], 16, 12, 11, 2);
-    rect(c, P.cyan[4], 16, 12, 6, 1);
-  } },
-  signal: { width: 24, height: 88, anchorX: 12, anchorY: 86, paint: (c) => {
-    rect(c, shadeA(0.3), 6, 84, 14, 3);
-    outlined(c, P.graphite[3], 7, 80, 10, 5);
-    rect(c, OUT, 9, 32, 6, 49); rect(c, P.metal[2], 10, 32, 4, 49); rect(c, P.metal[4], 10, 32, 1, 49);
-    outlined(c, P.graphite[1], 4, 2, 16, 34);
-    rect(c, P.graphite[3], 4, 2, 16, 1);
-    rect(c, P.cyan[2], 4, 35, 16, 1);
-    for (const [y, ramp, on] of [[9, P.red, true], [19, P.yellow, false], [29, P.lime, false]]) {
-      rect(c, P.graphite[0], 6, y - 6, 12, 1);
-      pixelEllipse(c, 12, y, 5, 4, OUT, 1);
-      pixelEllipse(c, 12, y, 4, 3, on ? ramp[2] : ramp[0], 1);
-      if (on) { rect(c, ramp[3], 10, y - 2, 2, 1); c.globalAlpha = 0.3; pixelEllipse(c, 12, y, 8, 7, ramp[3], 1); c.globalAlpha = 1; }
-    }
-  } },
-  tree: { width: 64, height: 76, anchorX: 32, anchorY: 72, paint: (c) => drawTree(c, 32, 72) },
-  bush: { width: 34, height: 26, anchorX: 17, anchorY: 22, paint: (c) => {
-    pixelEllipse(c, 19, 22, 15, 3, shadeA(0.3), 1);
-    pixelEllipse(c, 17, 13, 16, 11, OUT, 1);
-    pixelEllipse(c, 17, 13, 15, 10, P.leaf[1], 1);
-    pixelEllipse(c, 15, 11, 11, 7, P.leaf[2], 1);
-    pixelEllipse(c, 12, 9, 6, 4, P.leaf[3], 1);
-    rect(c, P.leaf[5], 9, 7, 3, 1);
-    for (const [x, y] of [[24, 17], [6, 16], [28, 11]]) rect(c, P.leaf[0], x, y, 3, 1);
-    rect(c, P.magenta[3], 22, 8, 2, 2); rect(c, P.yellow[3], 8, 13, 2, 2); rect(c, P.cyan[3], 26, 14, 2, 2);
-  } },
-  pylon: { width: 60, height: 140, anchorX: 30, anchorY: 136, paint: (c) => {
-    rect(c, shadeA(0.3), 8, 134, 48, 4);
-    for (const [x0, x1] of [[8, 24], [52, 36]]) {
-      c.beginPath(); c.moveTo(x0, 136); c.lineTo(x1, 14);
-      c.strokeStyle = OUT; c.lineWidth = 5; c.stroke();
-      c.strokeStyle = P.metal[3]; c.lineWidth = 2; c.stroke();
-    }
-    for (let y = 30; y < 132; y += 16) {
-      const half = 6 + (y - 14) * 0.13;
-      c.beginPath(); c.moveTo(30 - half, y); c.lineTo(30 + half, y + 16); c.moveTo(30 + half, y); c.lineTo(30 - half, y + 16);
-      c.strokeStyle = P.metal[2]; c.lineWidth = 1; c.stroke();
-      rect(c, P.metal[3], 30 - half, y, half * 2, 2);
-    }
-    for (const [y, half] of [[22, 28], [8, 20]]) { rect(c, OUT, 30 - half - 1, y - 1, half * 2 + 2, 6); rect(c, P.metal[3], 30 - half, y, half * 2, 4); rect(c, P.metal[5], 30 - half, y, half * 2, 1); }
-    for (const x of [3, 28, 55]) { rect(c, OUT, x - 1, 26, 5, 8); rect(c, P.cyan[2], x, 27, 3, 6); rect(c, P.cyan[4], x, 27, 1, 2); }
-    pixelEllipse(c, 30, 3, 3, 3, P.red[2], 1);
-  } },
-  monument: { width: 96, height: 190, anchorX: 48, anchorY: 182, paint: (c) => {
-    outlined(c, P.metal[3], 26, 150, 44, 30);
-    rect(c, P.metal[5], 26, 150, 44, 2);
-    rect(c, P.metal[1], 62, 152, 8, 28);
-    rect(c, P.cyan[2], 30, 168, 36, 2);
-    rect(c, P.cyan[4], 30, 168, 36, 1);
-    outlined(c, P.metal[4], 20, 142, 56, 9);
-    rect(c, P.metal[5], 20, 142, 56, 2);
-    outlined(c, P.metal[3], 40, 54, 16, 88);
-    for (let y = 60; y < 140; y += 5) { rect(c, "#b8692e", 38, y, 20, 3); rect(c, "#e89a56", 38, y, 6, 1); rect(c, "#7a3e1e", 54, y + 2, 4, 1); }
-    for (const [y, rx] of [[58, 32], [38, 22]]) {
-      pixelEllipse(c, 48, y, rx + 1, 9, OUT, 1);
-      pixelEllipse(c, 48, y, rx, 8, P.metal[3], 1);
-      pixelEllipse(c, 46, y - 2, rx - 8, 4, P.metal[5], 1);
-      pixelEllipse(c, 48, y + 3, rx - 4, 3, P.metal[1], 1);
-    }
-    pixelEllipse(c, 48, 18, 17, 17, OUT, 1);
-    pixelEllipse(c, 48, 18, 16, 16, P.yellow[2], 1);
-    pixelEllipse(c, 45, 15, 11, 11, P.yellow[3], 1);
-    pixelEllipse(c, 42, 11, 5, 5, P.yellow[4], 1);
-    rect(c, "#ffffff", 40, 9, 3, 2);
-  } },
+const lampPiece = () => sculpt("street-lamp", 44, 98, (s) => {
+  castInto(s, 20, 93, 12, 4); s.drum(17, 78, 8, 16, R.iron, { ry: 3 }); s.drum(17, 72, 5.6, 9, R.iron, { ry: 2 }); s.limb(17, 74, 2.8, 17, 18, 2.2, R.iron); for (const y of [30, 60]) s.slab(13, y, 8, 5, R.gold, { r: 1, light: 0.7 });
+  s.path([[17, 20], [19, 14], [24, 11], [30, 12]], INK); s.limb(17, 19, 2, 22, 11, 1.8, R.iron); s.limb(22, 11, 1.8, 30, 12, 1.8, R.iron); s.poly([[22, 18], [30, 10], [38, 18]], R.iron, (x) => 0.9 - (x - 22) / 24); s.slab(24, 18, 13, 14, R.gold, { r: 3, light: 0.86 }); s.rect(28, 20, 3, 8, "#fffdf0"); s.slab(25, 31, 11, 3, R.iron, { r: 1 }); s.ball(17, 16, 3, 3, R.gold);
+});
+const signalPiece = () => sculpt("street-signal", 32, 100, (s) => {
+  castInto(s, 18, 95, 10, 4); s.drum(16, 86, 7, 11, R.iron, { ry: 3 }); s.limb(16, 88, 2.6, 16, 40, 2.6, R.steel); s.slab(5, 3, 22, 43, R.iron, { r: 5, light: 0.46 }); s.slab(8, 6, 16, 37, R.iron, { r: 4, light: 0.12, edge: 0 });
+  for (const [y, ramp, bias] of [[13, R.red, 0.12], [24.5, R.gold, -0.42], [36, R.moss, -0.42]]) { s.ball(16, y, 4.6, 4.6, ramp, { bias, shine: bias > 0 }); s.shape(9, y - 7, 23, y - 1, (x, b) => ((x - 16) / 6.4) ** 2 + ((b - y) / 6) ** 2 < 1 && ((x - 16) / 5.4) ** 2 + ((b - y - 1.4) / 5.4) ** 2 > 1 && b < y - 2, () => 0.7, R.steel, { out: null }); } s.slab(7, 45, 18, 4, R.gold, { r: 1 });
+});
+const pylonPiece = () => sculpt("city-pylon", 76, 152, (s) => {
+  castInto(s, 41, 146, 32, 5); for (const [a, b] of [[12, 32], [64, 44]]) { s.limb(a, 144, 3, b, 20, 2.2, R.steel); s.block(a - 7, 137, 14, 11, R.stone, { top: 5, r: 2 }); }
+  for (let y = 36, i = 0; y < 136; y += 18, i += 1) { const half = 7 + (y - 20) * 0.16; s.limb(38 - half, y, 1.2, 38 + half + 2.6, y + 18, 1.2, R.steel); s.limb(38 + half, y, 1.2, 38 - half - 2.6, y + 18, 1.2, R.steel, { bias: -0.16 }); s.limb(38 - half, y, 1.4, 38 + half, y, 1.4, R.steel); }
+  for (const [y, half] of [[30, 34], [14, 24]]) { s.slab(38 - half, y - 3, half * 2, 6, R.steel, { r: 2, light: 0.66 }); for (const x of [38 - half + 4, 38 + half - 4]) { for (let k = 0; k < 3; k += 1) s.ball(x, y + 6 + k * 4, 3.4, 2.2, R.cream, { shine: false }); s.ball(x, y + 19, 2.4, 2.4, R.cyan); } } s.limb(38, 14, 1.6, 38, 6, 1.4, R.steel); s.ball(38, 5, 3.4, 3.4, R.red);
+});
+const monumentPaint = (c, n) => {
+  const s = new Sculpt(116, 204);
+  castInto(s, 64, 192, 46, 9); s.block(18, 164, 80, 28, PAVING, { top: 11, r: 5 }); s.block(27, 146, 62, 27, R.steel, { top: 10, r: 4 }); s.slab(41, 160, 34, 10, R.gold, { r: 2, light: 0.7 }); s.rect(46, 163, 24, 1, R.gold[0]).rect(49, 166, 18, 1, R.gold[0]);
+  coil(s, n, 58, 1, 152, { r: 19, rings: [24, 34], width: 11 }); s.draw(c, 0, 0);
 };
+const SPRITES = {
+  lamp: { width: 44, height: 98, anchorX: 17, anchorY: 91, paint: (c, n) => { lampPiece().draw(c, 0, 0); glow(n, R.gold[3], 10, (g) => rect(g, R.gold[4], 26, 20, 9, 10)); } },
+  signal: { width: 32, height: 100, anchorX: 16, anchorY: 94, paint: (c, n) => { signalPiece().draw(c, 0, 0); glow(n, R.red[3], 8, (g) => rect(g, R.red[4], 13, 10, 6, 6)); } },
+  ...Object.fromEntries([0, 1, 2, 3].map((k) => [`tree${k}`, { ...TREE, paint: (c) => tree(k, k === 3 ? R.moss : R.leaf, k === 2 ? R.red : null).draw(c, 0, 0) }])),
+  ...Object.fromEntries([0, 1, 2].map((k) => [`bush${k}`, { ...BUSH, paint: (c) => bush(k).draw(c, 0, 0) }])),
+  pylon: { width: 76, height: 152, anchorX: 38, anchorY: 145, paint: (c, n) => { pylonPiece().draw(c, 0, 0); glow(n, R.red[3], 8, (g) => rect(g, R.red[4], 36, 3, 4, 4)); for (const x of [8, 68, 18, 58]) glow(n, R.cyan[3], 6, (g) => rect(g, R.cyan[4], x - 1, x === 8 || x === 68 ? 48 : 32, 3, 3)); } },
+  fountain: { width: 104, height: 92, anchorX: 52, anchorY: 58, paint: (c, n) => { fountain().draw(c, 0, 0); glow(n, R.cyan[3], 9, (g) => rect(g, R.cyan[4], 48, 9, 8, 6)); } },
+  monument: { width: 116, height: 204, anchorX: 58, anchorY: 188, paint: monumentPaint },
+};
+SPRITES.tree = SPRITES.tree0; SPRITES.bush = SPRITES.bush0;
 
-const CAR_COLORS = [
-  ["#16305e", "#2a529a", "#4a7ad0", "#8ab4f4"], ["#5a1428", "#a82a40", "#e0505e", "#ff9a9a"],
-  ["#6a4410", "#c08a1c", "#f0c238", "#fff09a"], ["#0e4a4a", "#1a8a82", "#2fc4b0", "#9af4e0"],
-];
-
-// Carro flutuante; virado para a direita, ou para baixo quando `vertical`.
-function paintCar(c, [deep, dark, body, light], vertical) {
+const CAR_RAMPS = [R.blue, R.red, R.gold, R.teal];
+// Carro flutuante de lataria redonda; virado para a direita, ou para baixo quando `vertical`.
+const carPiece = (color, vertical) => sculpt(`hover-car:${color}:${vertical}`, vertical ? 44 : 76, vertical ? 70 : 44, (s) => {
+  const ramp = CAR_RAMPS[color];
   if (vertical) {
-    c.globalAlpha = 0.35; pixelEllipse(c, 16, 52, 12, 4, P.cyan[3], 1); c.globalAlpha = 1;
-    pixelEllipse(c, 16, 50, 9, 2, P.cyan[2], 1);
-    rect(c, OUT, 5, 2, 22, 46); rect(c, OUT, 3, 6, 26, 38);
-    rect(c, body, 4, 6, 24, 38); rect(c, body, 6, 3, 20, 44);
-    rect(c, light, 6, 3, 20, 2); rect(c, light, 4, 6, 2, 36);
-    rect(c, dark, 26, 8, 2, 34); rect(c, dark, 6, 42, 20, 4);
-    rect(c, deep, 6, 46, 20, 1);
-    rect(c, OUT, 7, 13, 18, 22);
-    rect(c, P.glass[2], 8, 14, 16, 20);
-    rect(c, P.glass[3], 8, 14, 16, 6);
-    rect(c, P.glass[5], 9, 15, 5, 1);
-    rect(c, dark, 8, 25, 16, 2);
-    rect(c, P.cyan[3], 4, 22, 1, 10);
-    rect(c, P.cyan[3], 27, 22, 1, 10);
-    rect(c, P.yellow[4], 7, 45, 5, 2); rect(c, P.yellow[4], 20, 45, 5, 2);
-  } else {
-    c.globalAlpha = 0.35; pixelEllipse(c, 32, 28, 26, 4, P.cyan[3], 1); c.globalAlpha = 1;
-    pixelEllipse(c, 32, 27, 20, 2, P.cyan[2], 1);
-    rect(c, OUT, 3, 10, 58, 14); rect(c, OUT, 6, 8, 52, 18);
-    rect(c, body, 4, 10, 56, 13); rect(c, body, 7, 9, 50, 15);
-    rect(c, light, 7, 9, 50, 2); rect(c, light, 4, 12, 3, 6);
-    rect(c, dark, 4, 20, 56, 3); rect(c, deep, 7, 23, 50, 1);
-    rect(c, OUT, 18, 2, 26, 10); rect(c, OUT, 16, 4, 30, 8);
-    rect(c, P.glass[2], 18, 4, 26, 7); rect(c, P.glass[2], 17, 6, 28, 5);
-    rect(c, P.glass[3], 18, 4, 26, 2);
-    rect(c, P.glass[5], 20, 4, 6, 1);
-    rect(c, body, 31, 4, 2, 7);
-    rect(c, P.cyan[3], 10, 17, 44, 1);
-    rect(c, P.yellow[4], 57, 13, 3, 4); rect(c, "#ffffff", 58, 14, 1, 1);
-    rect(c, P.red[3], 3, 13, 2, 4);
+    castInto(s, 22, 62, 15, 5, 0.3); for (const k of [-1, 1]) for (const y of [14, 50]) s.ball(22 + k * 15, y, 4.6, 7, R.iron);
+    s.shape(5, 3, 39, 64, (x, y) => Math.abs((x - 22) / 16) ** 3 + Math.abs((y - 33) / 30) ** 4 <= 1, (x, y) => 0.78 - ((x - 5) / 34) * 0.32 - (y > 54 ? (y - 54) / 22 : 0) + (Math.abs(x - 22) < 1.2 ? 0.12 : 0), ramp);
+    s.shape(9, 17, 35, 48, (x, y) => Math.abs((x - 22) / 12) ** 3 + Math.abs((y - 32) / 15) ** 4 <= 1, (x, y) => 0.4 + (y < 23 ? 0.3 : 0) + (Math.abs(x - y * 0.6 + 2) < 3 ? 0.26 : 0), R.blue); s.slab(12, 25, 20, 13, ramp, { r: 4, light: 0.8 });
+    for (const x of [11, 28]) s.ball(x + 2.5, 58, 4, 3, R.gold, { bias: 0.2 }); for (const x of [12, 28]) s.slab(x, 4, 5, 3, R.red, { r: 1, light: 0.8 }); s.slab(15, 60, 14, 4, R.steel, { r: 2, light: 0.7 }); return;
   }
-}
-
-function spriteHrefs(width, height, paint, strength = 1) {
-  const { canvas, context } = makeCanvas(width, height);
-  paint(context);
-  const dayHref = canvas.toDataURL();
-  nightGrade(canvas, { strength });
-  return { dayHref, nightHref: canvas.toDataURL() };
-}
+  castInto(s, 39, 37, 32, 5, 0.3); for (const x of [18, 57]) { s.ball(x, 31, 8, 5, R.iron); s.ball(x, 32, 5.6, 2.6, R.cyan); }
+  s.shape(15, 2, 57, 20, (x, y) => Math.abs((x - 35) / 20) ** 2.4 + Math.abs((y - 19) / 16) ** 2.4 <= 1, (x, y) => 0.44 + (y < 7 ? 0.26 : 0) + (Math.abs(x - 26 + (y - 10) * 0.7) < 3 ? 0.3 : 0), R.blue); s.slab(34, 3, 4, 16, ramp, { r: 0, light: 0.7 }); s.shape(18, 1, 52, 6, (x, y) => ((x - 35) / 17) ** 2 + ((y - 6) / 4.6) ** 2 < 1, () => 0.84, ramp);
+  s.shape(3, 14, 73, 33, (x, y) => Math.abs((x - 38) / 34) ** 4 + Math.abs((y - 23.5) / 9) ** 2.6 <= 1 && !(x > 60 && y < 17), (x, y) => (y < 17.5 ? 0.92 : y < 24 ? 0.66 : 0.4) - (x - 3) / 340, ramp); s.slab(7, 24, 62, 3, R.white, { r: 1, light: 0.8, out: null });
+  s.ball(68, 21, 4, 4, R.gold, { bias: 0.2 }); s.slab(3, 18, 4, 7, R.red, { r: 1, light: 0.8 }); s.poly([[4, 15], [2, 7], [13, 14]], ramp, 0.8); s.slab(27, 20, 6, 2, R.steel, { r: 0, light: 0.9 });
+});
 
 let spriteCache = null;
 
 /** Enfeites altos (uma imagem por tipo) e onde cada um fica, em unidades do mapa. */
 export function cityTallSprites() {
   if (!spriteCache) {
-    const hrefs = Object.fromEntries(Object.entries(SPRITES).map(([kind, sprite]) => [kind, spriteHrefs(sprite.width, sprite.height, sprite.paint)]));
+    const hrefs = Object.fromEntries(Object.entries(SPRITES).filter(([kind]) => kind !== "tree" && kind !== "bush").map(([kind, sprite]) => [kind, spriteHrefs(sprite.width, sprite.height, sprite.paint)]));
     const place = (kind, x, y) => {
-      const sprite = SPRITES[kind];
-      const s = GROUND_SCALE;
-      return { kind, ...hrefs[kind], x: x - sprite.anchorX * s, y: y - sprite.anchorY * s, width: sprite.width * s, height: sprite.height * s, baseY: y };
+      const variant = kind === "tree" ? `tree${Math.floor(hash(x, y) * 4)}` : kind === "bush" ? `bush${Math.floor(hash(x, y) * 3)}` : kind, sprite = SPRITES[variant], s = GROUND_SCALE;
+      return { kind, ...hrefs[variant], x: x - sprite.anchorX * s, y: y - sprite.anchorY * s, width: sprite.width * s, height: sprite.height * s, baseY: y };
     };
     spriteCache = [
       ...CITY_PROPS.filter((prop) => SPRITES[prop.kind]).map((prop) => place(prop.kind, prop.x * TILE, prop.y * TILE)),
+      ...CITY_FOUNTAINS.map(({ x, y }) => place("fountain", x, y)),
       place("monument", CITY_MONUMENT.x * TILE, CITY_MONUMENT.y * TILE + 28),
     ];
   }
@@ -1748,9 +698,9 @@ let carCache = null;
 /** Imagens dos carros flutuantes, por cor: { horizontal, vertical } em unidades do mapa. */
 export function cityCarSprites() {
   if (!carCache) {
-    carCache = CAR_COLORS.map((colors) => ({
-      horizontal: { ...spriteHrefs(64, 32, (c) => paintCar(c, colors, false), 0.6), width: 64 * GROUND_SCALE, height: 32 * GROUND_SCALE },
-      vertical: { ...spriteHrefs(32, 56, (c) => paintCar(c, colors, true), 0.6), width: 32 * GROUND_SCALE, height: 56 * GROUND_SCALE },
+    carCache = CAR_RAMPS.map((_, color) => ({
+      horizontal: { ...spriteHrefs(76, 44, (c, n) => { carPiece(color, false).draw(c, 0, 0); glow(n, R.gold[3], 6, (g) => rect(g, R.gold[4], 66, 19, 4, 4)); glow(n, R.cyan[3], 6, (g) => { rect(g, R.cyan[4], 14, 31, 8, 2); rect(g, R.cyan[4], 53, 31, 8, 2); }); }, 0.6), width: 76 * GROUND_SCALE, height: 44 * GROUND_SCALE },
+      vertical: { ...spriteHrefs(44, 70, (c, n) => { carPiece(color, true).draw(c, 0, 0); glow(n, R.gold[3], 6, (g) => { rect(g, R.gold[4], 12, 57, 4, 3); rect(g, R.gold[4], 29, 57, 4, 3); }); }, 0.6), width: 44 * GROUND_SCALE, height: 70 * GROUND_SCALE },
     }));
   }
   return carCache;
@@ -1758,9 +708,3 @@ export function cityCarSprites() {
 
 /** Um enfeite da cidade (lamp, tree, bush...) para usar em outros mapas: tamanho, pé e pintura. */
 export const citySprite = (kind) => SPRITES[kind];
-
-/** Ferramentas de desenho da cidade, para a ilha usar o mesmo traço, a mesma luz e a mesma noite. */
-export const CITY_BRUSH = Object.freeze({
-  OUT, rect, hash, shadeA, lightA, outlined, bevel, led, makeCanvas, copyCanvas, nightGrade, lightPool, spriteHrefs,
-  drawWater, drawTree, drawWalkTile, drawPier, drawCrate, boltIcon,
-});

@@ -1,6 +1,10 @@
 // Fase 3 (Pedreira Elétrica): arte da arena, golens, pedrinhas e itens da recompensa.
 // Tudo em pixel art procedural, na mesma paleta azul-arroxeada da pedreira da ilha.
-import { TILE_SIZE } from "../shared/constants.js";
+import { CRATE, TILE_SIZE, WALL } from "../shared/constants.js";
+import { iconPiece } from "./fx.js";
+import { questMark } from "./people.js";
+import { boulder, crystalShard, floor, piece, place } from "./props.js";
+import { INK, R, castShadow, clamp, fbm, noise, hash as rand, sculpt, solid } from "./sculpt.js";
 import { PIXEL_ICONS } from "./components/pixel-icons.js";
 
 const px = (context, color, x, y, width, height) => {
@@ -13,215 +17,102 @@ function hash(x, y) {
   return value - Math.floor(value);
 }
 
-function makeCanvas(width, height) {
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  const context = canvas.getContext("2d");
-  context.imageSmoothingEnabled = false;
-  return [canvas, context];
-}
-
-const OUTLINE = "#05030f";
-const SLAB = ["#161b3d", "#1b2350", "#222c60", "#29356f", "#313f7e"];
-const STONE = ["#141530", "#1d2042", "#272c58", "#333b70", "#45508e", "#5d6bb0", "#8592d6", "#b8c2f2"];
+const CLIFF = ["#0d0c26", "#1a1a40", "#2a2c5a", "#3e4678", "#5e6a9e", "#92a2ce"];
+const ROCK = ["#151338", "#262754", "#3a4078", "#5a669e", "#8c9cca", "#d4e0f8"];
+const PALE = ["#2c2048", "#4a3a6c", "#6e5c92", "#9886b4", "#c4b4d6", "#f2e8f4"];
 
 // --- Chão, pilares, borda e pedras quebráveis ---
 
-/** Laje do chão: pedra escura em placas, com cascalho e rachaduras que brilham. */
-export function drawQuarryFloor(context, left, top, x, y) {
-  const base = SLAB[1 + Math.floor(hash(x, y) * 2)];
-  px(context, base, left, top, TILE_SIZE, TILE_SIZE);
-  // Cada casa é uma placa com bisel claro em cima e junta escura embaixo.
-  px(context, SLAB[3], left + 1, top + 1, 38, 2);
-  px(context, SLAB[3], left + 1, top + 1, 2, 36);
-  px(context, SLAB[0], left, top + 38, 40, 2);
-  px(context, SLAB[0], left + 38, top, 2, 40);
-  // Manchas de textura em blocos de 2px.
-  for (let i = 0; i < 9; i += 1) {
-    const sx = 4 + Math.floor(hash(x * 3 + i, y) * 32);
-    const sy = 4 + Math.floor(hash(x, y * 5 + i) * 32);
-    px(context, hash(i, x + y) > 0.5 ? SLAB[0] : SLAB[3], left + sx, top + sy, 2, 2);
+/** Chão da pedreira: lajes rachadas de tamanhos diferentes, com veios elétricos e cascalho. */
+const GROUND = (x, y) => {
+  // Placas irregulares (as duas sementes mais próximas dão a placa e a junta).
+  let a = 1e9, b = 1e9, cell = 0;
+  const gx = Math.floor(x / 34), gy = Math.floor(y / 28);
+  for (let j = -1; j <= 1; j += 1) for (let i = -1; i <= 1; i += 1) {
+    const cx = (gx + i + 0.15 + rand(gx + i, gy + j, 3) * 0.7) * 34, cy = (gy + j + 0.15 + rand(gx + i, gy + j, 4) * 0.7) * 28, d = Math.hypot(x - cx, (y - cy) * 1.2);
+    if (d < a) { b = a; a = d; cell = rand(gx + i, gy + j, 5); } else if (d < b) b = d;
   }
-  // Cascalho com sombra.
-  if (hash(x * 7, y * 2) > 0.45) {
-    const sx = 6 + Math.floor(hash(x, y * 9) * 24), sy = 8 + Math.floor(hash(x * 9, y) * 22);
-    px(context, OUTLINE, left + sx, top + sy + 2, 5, 2);
-    px(context, STONE[4], left + sx, top + sy, 4, 3);
-    px(context, STONE[6], left + sx, top + sy, 2, 1);
-  }
-  // Rachadura elétrica em algumas placas.
-  if (hash(x * 1.7, y * 2.3) > 0.72) {
-    const color = hash(x, y * 3) > 0.5 ? "#4ff3ff" : "#ffe14d";
-    let cx = left + 8 + Math.floor(hash(x, y + 1) * 20), cy = top + 6;
-    for (let k = 0; k < 7; k += 1) {
-      px(context, "#0f2a4a", cx, cy + 2, 2, 2);
-      px(context, color, cx, cy, 2, 4);
-      cy += 4;
-      cx += hash(k, x * y + 3) > 0.5 ? 2 : -2;
-    }
-  }
-  // Brilhos azuis como no chão da ilha.
-  if (hash(x * 13, y * 11) > 0.6) px(context, "#6fd8ff", left + 6 + Math.floor(hash(y, x * 2) * 28), top + 6 + Math.floor(hash(x * 2, y) * 28), 2, 2);
-}
+  const gap = b - a + (noise(x / 4, y / 4, 8) - 0.5) * 2.4;
+  if (gap < 1.7) { const vein = fbm(x / 60, y / 48, 21); return vein > 0.62 ? (gap < 0.7 ? "#8ef8ff" : "#1c8cc4") : ROCK[0]; }
+  let l = 0.27 + (cell - 0.5) * 0.17 + (fbm(x / 30, y / 22, 6) - 0.5) * 0.16 + (noise(x / 2.6, y / 2, 7) - 0.5) * 0.08;
+  if (gap < 3.6) l += 0.13;
+  const px0 = Math.floor(x / 19), py0 = Math.floor(y / 17), id = rand(px0, py0, 11), u = x - px0 * 19 - 8, v = y - py0 * 17 - 7;
+  if (id > 0.82 && Math.abs(u) + Math.abs(v) * 1.5 < 4) return ROCK[v < 0 ? 4 : v === 0 ? 3 : 0];
+  return ROCK[Math.floor(clamp(l, 0, 0.999) * 6)];
+};
 
-/** Pilar indestrutível: bloco de pedra facetado com veio elétrico e cristal. */
-export function drawQuarryPillar(context, left, top, x, y) {
-  const variant = Math.floor(hash(x * 1.9, y * 3.7) * 3);
-  const vein = variant === 1 ? "#ffe14d" : "#4ff3ff";
-  // Sombra.
-  context.fillStyle = "rgba(0,0,0,.5)";
-  context.fillRect(left + 4, top + 34, 36, 6);
-  // Massa (topo visível de 12px e face de frente).
-  px(context, OUTLINE, left + 2, top + 2, 36, 36);
-  px(context, STONE[5], left + 4, top + 4, 32, 12); // topo
-  px(context, STONE[6], left + 4, top + 4, 32, 2);
-  px(context, STONE[7], left + 6, top + 6, 10, 2);
-  px(context, STONE[3], left + 4, top + 16, 32, 20); // face
-  px(context, STONE[2], left + 26, top + 16, 10, 20); // lado na sombra
-  px(context, STONE[1], left + 4, top + 32, 32, 4);
-  px(context, OUTLINE, left + 4, top + 16, 32, 2); // aresta
-  // Veio elétrico em zigue-zague na face.
-  let cx = left + 12 + variant * 4, cy = top + 18;
-  while (cy < top + 32) {
-    px(context, "#0f2a4a", cx + 2, cy, 2, 4);
-    px(context, vein, cx, cy, 2, 4);
-    cy += 4;
-    cx += hash(cx, cy) > 0.5 ? 2 : -2;
+/** Pilar indestrutível: rocha facetada com um buquê de cristais elétricos no topo. */
+const pillar = (variant) => boulder(`quarry:${variant}`, ROCK, { seed: 21 + variant * 3, crystal: variant === 1 ? R.gold : R.cyan });
+/** Rocha quebrável: mais clara e baixa que os pilares, com a rachadura acesa. */
+const rubble = (variant) => piece(`quarry-rubble:${variant}`, (s) => {
+  s.rock(24, 50, 18, 17, PALE, { seed: 41 + variant * 7, facets: 7, rough: 0.12 });
+  s.rock(10, 63, 6, 5, PALE, { seed: 3 + variant, facets: 4 }).rock(38, 64, 5, 4, PALE, { seed: 9 + variant, facets: 4 });
+  const glow = variant === 0 ? R.gold : variant === 1 ? R.cyan : R.pink, crack = [[20, 36], [24, 42], [21, 47], [27, 53], [25, 60]];
+  s.path(crack.map(([x, y]) => [x + 1, y]), INK).path(crack, glow[3]).path([[21, 47], [15, 51]], glow[3]).path([[27, 53], [33, 50]], glow[4]); s.px(24, 42, glow[5]).px(27, 53, glow[5]);
+  if (variant === 2) crystalShard(s, 33, 47, 12, 3, R.pink, 3);
+});
+
+/** Borda da arena: paredão do penhasco, com lascas, veios e cristais. */
+const cliff = (width, height) => sculpt(`quarry-cliff:${width}x${height}`, width, height, (s) => {
+  s.rect(0, 0, width, height, CLIFF[0]);
+  const stones = [], inside = (x, y) => x > 42 && y > 42 && x < width - 42 && y < height - 42;
+  for (let y = -4, r = 0; y < height + 16; y += 17, r += 1) for (let x = -8 + (r % 2) * 13; x < width + 16; x += 26) {
+    const cx = x + (rand(x, y, 2) - 0.5) * 7, cy = y + (rand(x, y, 3) - 0.5) * 5, rx = 13 + rand(x, y, 4) * 5, ry = 10 + rand(x, y, 5) * 4;
+    if (!inside(cx, cy)) stones.push([cx, cy, rx, ry]);
   }
-  // Cristal no topo.
-  const crystalX = left + (variant === 2 ? 26 : 22);
-  px(context, OUTLINE, crystalX - 2, top - 2, 8, 14);
-  px(context, vein === "#ffe14d" ? "#b0701b" : "#1b8fb0", crystalX, top, 4, 10);
-  px(context, vein, crystalX, top, 2, 8);
-  px(context, "#ffffff", crystalX, top, 2, 2);
-}
-
-/** Borda da arena: paredão de rocha do penhasco. */
-export function drawQuarryBoundary(context, left, top, x, y) {
-  context.save();
-  context.beginPath();
-  context.rect(left, top, TILE_SIZE, TILE_SIZE);
-  context.clip();
-  px(context, OUTLINE, left, top, TILE_SIZE, TILE_SIZE);
-  // Blocos de pedra empilhados, alternando como tijolos grosseiros.
-  for (let row = 0; row < 2; row += 1) {
-    const shift = (y * 2 + row) % 2 ? 10 : 0;
-    for (let col = -1; col < 2; col += 1) {
-      const bx = left + col * 20 + shift, by = top + row * 20;
-      const light = hash(x * 3 + col, y * 5 + row);
-      px(context, light > 0.5 ? STONE[2] : STONE[1], bx + 1, by + 1, 18, 18);
-      px(context, STONE[3], bx + 1, by + 1, 18, 3);
-      px(context, STONE[0], bx + 1, by + 15, 18, 4);
-      if (light > 0.86) {
-        px(context, "#1b8fb0", bx + 8, by + 6, 2, 8);
-        px(context, "#4ff3ff", bx + 8, by + 6, 2, 3);
-      }
-    }
+  for (const [cx, cy, rx, ry] of stones) s.rock(cx, cy, rx + 1, ry + 1, CLIFF, { seed: Math.floor(cx * 3 + cy), facets: 6 });
+  // O miolo da arena fica vazio.
+  for (let y = 40; y < height - 40; y += 1) for (let x = 40; x < width - 40; x += 1) s.erase(x, y);
+  // Beirada: contorno escuro onde o paredão encontra o chão.
+  s.rect(39, 39, width - 78, 1, INK).rect(39, 39, 1, height - 78, INK).rect(39, height - 40, width - 78, 1, INK).rect(width - 40, 39, 1, height - 78, INK);
+  for (let i = 0; i < 15; i += 1) {
+    const t = rand(i, 1, 31), side = i % 4, x = side < 2 ? 30 + t * (width - 60) : side === 2 ? 15 : width - 15, y = side === 0 ? 34 : side === 1 ? height - 8 : 40 + t * (height - 70), ramp = [R.cyan, R.gold, R.pink][i % 3];
+    crystalShard(s, x - 5, y, 11, -3, ramp, 3); crystalShard(s, x + 5, y + 1, 9, 3, ramp, 3); crystalShard(s, x, y + 2, 17, 0, ramp, 4);
   }
-  context.restore();
-}
+});
 
-// Rocha quebrável: mais clara e arredondada que os pilares, para ler de longe.
-const ROCK_ROWS = [
-  "....kkkkkk......",
-  "..kkLLLLllkk....",
-  ".kLLLLllllllk...",
-  ".kLLllllllmmkk..",
-  "kLLlllllllmmmmk.",
-  "kLlllllllmmmmmk.",
-  "kllllllllmmmmmmk",
-  "kllllllllmmmmmdk",
-  "kmllllllllmmmddk",
-  ".kmmlllllmmmddk.",
-  ".kmmmmmmmmmddk..",
-  "..kkddddddddk...",
-  "....kkkkkkkk....",
-];
-const ROCK_PALETTE = { k: OUTLINE, L: "#b3aad6", l: "#7c73a8", m: "#5a5288", d: "#3b345f" };
-let rockSprite = null;
-function quarryRockSprite() {
-  if (rockSprite) return rockSprite;
-  const [canvas, context] = makeCanvas(32, 26);
-  ROCK_ROWS.forEach((row, ry) => [...row].forEach((cell, rx) => {
-    if (ROCK_PALETTE[cell]) px(context, ROCK_PALETTE[cell], rx * 2, ry * 2, 2, 2);
-  }));
-  rockSprite = canvas;
-  return canvas;
-}
-
-/** Rocha quebrável: pedra redonda rachada, com veio que brilha. */
-export function drawQuarryRock(context, left, top, x, y) {
-  const variant = Math.floor(hash(x * 2.7, y * 1.3) * 3);
-  context.fillStyle = "rgba(0,0,0,.45)";
-  context.beginPath(); context.ellipse(left + 21, top + 34, 16, 4, 0, 0, Math.PI * 2); context.fill();
-  const flip = variant === 1;
-  context.save();
-  if (flip) { context.translate(left * 2 + 40, 0); context.scale(-1, 1); }
-  context.drawImage(quarryRockSprite(), left + 4, top + 9);
-  context.restore();
-  // Rachaduras.
-  px(context, OUTLINE, left + 18, top + 16, 2, 6);
-  px(context, OUTLINE, left + 20, top + 22, 4, 2);
-  px(context, OUTLINE, left + 12, top + 24, 2, 4);
-  // Veio elétrico.
-  const vein = variant === 0 ? "#ffe14d" : "#4ff3ff";
-  px(context, vein, left + 12, top + 16, 2, 2);
-  px(context, vein, left + 14, top + 18, 2, 2);
-  px(context, vein, left + 12, top + 20, 2, 2);
-  if (variant === 2) { px(context, "#4ff3ff", left + 28, top + 20, 2, 4); px(context, "#bffcff", left + 28, top + 20, 2, 1); }
+/** Camada fixa da pedreira. */
+export function drawQuarryStatic(context, grid, columns, rows) {
+  const width = columns * TILE_SIZE, height = rows * TILE_SIZE;
+  floor(context, width, height, GROUND, "quarry");
+  const each = (paint) => { for (let y = 1; y < rows - 1; y += 1) for (let x = 1; x < columns - 1; x += 1) if ([WALL, CRATE].includes(grid[y * columns + x])) paint(grid[y * columns + x] === WALL, x * TILE_SIZE, y * TILE_SIZE, x, y); };
+  context.fillStyle = "rgba(8,4,30,.42)"; context.fillRect(TILE_SIZE, TILE_SIZE, width - TILE_SIZE * 2, 8); context.fillRect(TILE_SIZE, TILE_SIZE, 5, height - TILE_SIZE * 2);
+  each((solidRock, left, top) => castShadow(context, left + 23, top + 35, solidRock ? 23 : 20, 7, 0.48));
+  cliff(width, height).draw(context, 0, 0);
+  each((solidRock, left, top, x, y) => place(context, (solidRock ? pillar : rubble)(Math.floor(hash(x * 1.9, y * 3.7) * 3)), left, top));
 }
 
 // --- Golens ---
 
-/** Cada linha traz só as colunas 0..7; a coluna 7 é o eixo e o resto é espelhado. */
-const mirror = (rows) => rows.map((half) => half + [...half.slice(0, -1)].reverse().join(""));
-const SCALE = 2;
-
-const GOLEM_TOP = [
-  "......kk",
-  ".....kcC",
-  "....kkcc",
-  "..kkkSSS",
-  ".kSSSSSS",
-  ".kSsEess",
-  ".kssssss",
-  "kkkdssvs",
-  "kSSkssvs",
-  "kSskdvss",
-  "kssksvss",
-  "kkkkdsss",
-  "..kddsss",
-];
-const GOLEM_FRAMES = [
-  mirror([...GOLEM_TOP, "..kSSkkk", "..kssk..", "..kkkk.."]),
-  mirror([...GOLEM_TOP, "...kSSkk", "...kssk.", "...kkkk."]),
-];
-const backView = (rows) => rows.map((row) => row.replace(/[Ee]/g, "s"));
-
 export const GOLEM_PALETTES = {
-  golem: { k: OUTLINE, S: "#8592d6", s: "#45508e", d: "#272c58", c: "#4ff3ff", C: "#e8ffff", E: "#ffe14d", e: "#ff9d2e", v: "#4ff3ff" },
-  crystal: { k: OUTLINE, S: "#c4a2f0", s: "#6a4aa8", d: "#3a2766", c: "#ff7ad9", C: "#ffe0f6", E: "#4ff3ff", e: "#1b8fb0", v: "#ffe14d" },
+  golem: { body: ROCK, glow: R.cyan, eye: R.gold },
+  crystal: { body: ["#2a1450", "#46267a", "#6a42a6", "#9468cc", "#c29aec", "#f0d8ff"], glow: R.pink, eye: R.cyan },
 };
-
-const spriteCache = new Map();
-function spriteCanvas(key, rows, palette) {
-  const cached = spriteCache.get(key);
-  if (cached) return cached;
-  const [canvas, context] = makeCanvas(rows[0].length * SCALE, rows.length * SCALE);
-  rows.forEach((row, y) => [...row].forEach((cell, x) => {
-    const color = palette[cell];
-    if (color) px(context, color, x * SCALE, y * SCALE, SCALE, SCALE);
-  }));
-  spriteCache.set(key, canvas);
-  return canvas;
-}
-
-const whitePalette = (palette) => Object.fromEntries(Object.keys(palette).map((key) => [key, "#ffffff"]));
+const golemPiece = (type, view, frame) => {
+  const { body, glow, eye } = GOLEM_PALETTES[type] || GOLEM_PALETTES.golem;
+  return sculpt(`golem:${type}:${view}:${frame}`, 60, 62, (s) => {
+    const cx = 30, turn = view === "side" ? 1 : 0, back = view === "up", lift = [[0, 0], [3, 0], [0, 3]][frame];
+    for (const [i, dx] of [[0, -7], [1, 7]]) s.rock(cx + dx + turn * 2, 54 - lift[i], 6.5, 6, body, { seed: 3 + i, facets: 5 });
+    s.rock(cx + 18 - turn * 6, 40 - lift[0], 7.5, 9.5, body, { seed: 8, facets: 6 });
+    crystalShard(s, cx - 10, 24, 11, -4, glow, 3); crystalShard(s, cx + 11, 24, 10, 4, glow, 3);
+    s.rock(cx, 36, 16, 15, body, { seed: 12, facets: 8, rough: 0.12 });
+    s.path([[cx - 5, 42], [cx - 1, 45], [cx - 3, 49]], glow[3]).path([[cx + 6, 40], [cx + 8, 45]], glow[3]).px(cx - 1, 45, glow[5]);
+    s.rock(cx + turn * 5, 22, 11.5, 10, body, { seed: 17, facets: 6, rough: 0.1 });
+    crystalShard(s, cx + turn * 3, 14, 13, 1, glow, 4);
+    if (!back) {
+      const fx = cx + turn * 8;
+      s.slab(fx - 9 + turn * 2, 19, 18 - turn * 4, 7, R.iron, { r: 3, light: 0.14, out: body[0] });
+      for (const side of turn ? [-0.2, 1] : [-1, 1]) { s.ball(fx + side * 4.4, 22.4, 2.8, 2.4, eye, { shine: false, out: null, bias: 0.2 }); s.px(fx + side * 4.4 - 1, 21, "#ffffff"); }
+      s.line(fx - 9 + turn * 2, 18, fx - 2, 20, body[0]).line(fx + 8, 18, fx + 2, 20, body[0]);
+    }
+    s.rock(cx - 18 + turn * 14, 41 - lift[1], 7.5, 9.5, body, { seed: 27, facets: 6 });
+    if (view === "down" || turn) s.px(cx - 20 + turn * 14, 45 - lift[1], glow[4]).px(cx - 16 + turn * 14, 46 - lift[1], glow[4]);
+  });
+};
 
 /** Ícone do golem para a barra lateral e o placar. */
 export function golemIconCanvas(type = "golem") {
-  return spriteCanvas(`${type}-0-f`, GOLEM_FRAMES[0], GOLEM_PALETTES[type] || GOLEM_PALETTES.golem);
+  return golemPiece(type, "down", 0).canvas();
 }
 
 /**
@@ -229,71 +120,45 @@ export function golemIconCanvas(type = "golem") {
  * uma pedrinha sobre a cabeça.
  */
 export function drawGolem(context, golem, time) {
-  const palette = GOLEM_PALETTES[golem.type] || GOLEM_PALETTES.golem;
+  const { body, glow } = GOLEM_PALETTES[golem.type] || GOLEM_PALETTES.golem;
   const x = Math.round(golem.x), y = Math.round(golem.y);
   if (golem.dying) {
     // Morte arcade: pisca branco e desmorona em pedaços que se espalham.
     const progress = Math.min(1, golem.dying / 0.7);
-    if (progress < 0.35) {
-      const sprite = spriteCanvas(`${golem.type}-0-w`, GOLEM_FRAMES[0], whitePalette(palette));
-      context.drawImage(sprite, x - sprite.width / 2, y - sprite.height / 2 - 2);
-      return;
-    }
-    const spread = (progress - 0.35) * 40;
+    if (progress < 0.35) { solid(golemPiece(golem.type, "down", 0)).draw(context, x - 30, y - 43); return; }
+    const spread = (progress - 0.35) * 44;
     context.globalAlpha = 1 - progress;
-    for (let i = 0; i < 8; i += 1) {
-      const angle = (i / 8) * Math.PI * 2 + golem.id;
-      const fx = x + Math.cos(angle) * spread, fy = y + Math.sin(angle) * spread * 0.6 + spread * 0.3;
-      px(context, OUTLINE, fx - 3, fy - 3, 7, 7);
-      px(context, i % 3 === 0 ? palette.c : palette.s, fx - 2, fy - 2, 5, 5);
+    for (let i = 0; i < 9; i += 1) {
+      const angle = (i / 9) * Math.PI * 2 + golem.id;
+      sculpt(`golem-chip:${golem.type}:${i % 3}`, 18, 18, (s) => { if (i % 3) s.rock(9, 9, 6, 5, body, { seed: i, facets: 4 }); else crystalShard(s, 9, 14, 10, 2, glow, 3); }).draw(context, x + Math.cos(angle) * spread - 9, y + Math.sin(angle) * spread * 0.6 + spread * 0.3 - 9);
     }
     context.globalAlpha = 1;
     return;
   }
-  // Sombra.
-  context.fillStyle = "rgba(0,0,0,.45)";
-  context.beginPath();
-  context.ellipse(x, y + 14, 13, 4, 0, 0, Math.PI * 2);
-  context.fill();
+  castShadow(context, x + 1, y + 15, 19, 5, 0.45);
   // Aura elétrica do cristal.
   const charging = golem.windup > 0;
-  const pulse = charging ? 0.38 : 0.16 + Math.sin(time * 4 + golem.id * 2) * 0.06;
-  const aura = context.createRadialGradient(x, y - 4, 0, x, y - 4, 24);
-  const auraColor = golem.type === "crystal" ? "255,122,217" : "79,243,255";
+  const pulse = charging ? 0.42 : 0.18 + Math.sin(time * 4 + golem.id * 2) * 0.06;
+  const aura = context.createRadialGradient(x, y - 10, 0, x, y - 10, 32), auraColor = golem.type === "crystal" ? "255,122,217" : "79,243,255";
   aura.addColorStop(0, `rgba(${auraColor},${pulse})`);
   aura.addColorStop(1, `rgba(${auraColor},0)`);
   context.fillStyle = aura;
-  context.fillRect(x - 24, y - 28, 48, 48);
+  context.fillRect(x - 32, y - 42, 64, 64);
 
-  const moving = Boolean(golem.target);
-  const frame = moving ? Math.floor(time * 6 + golem.id) % 2 : 0;
-  const back = golem.dir === "up";
-  const flash = charging && Math.floor(time * 14) % 2 === 0;
-  const rows = back ? backView(GOLEM_FRAMES[frame]) : GOLEM_FRAMES[frame];
-  const sprite = spriteCanvas(`${golem.type}-${frame}-${back ? "b" : "f"}-${flash ? "w" : "n"}`, rows, flash ? { ...palette, S: "#ffffff", s: palette.S } : palette);
+  const moving = Boolean(golem.target), step = moving ? Math.floor(time * 7 + golem.id) % 4 : 0;
+  const image = golemPiece(golem.type, golem.dir === "up" ? "up" : golem.dir === "left" || golem.dir === "right" ? "side" : "down", [0, 1, 0, 2][step]);
   const shake = charging ? (Math.floor(time * 30) % 2 ? 1 : -1) : 0;
-  const bob = moving ? frame : 0;
-  context.drawImage(sprite, x - sprite.width / 2 + shake, y - sprite.height / 2 - 2 - bob);
-
+  (charging && Math.floor(time * 14) % 2 === 0 ? solid(image, "#dffcff") : image).draw(context, x - 30 + shake, y - 43 - (step % 2), { flip: golem.dir === "left" });
   if (charging) {
     // Pedrinha erguida, pronta para o arremesso.
     const lift = 6 + Math.round((1 - golem.windup / golem.windupTotal) * 6);
-    drawPebbleSprite(context, x, y - 22 - lift, golem.type);
-    const blink = Math.floor(time * 8) % 2;
-    px(context, OUTLINE, x - 3, y - 50 - lift, 6, 11);
-    px(context, blink ? "#ff4d6d" : "#ffd24d", x - 1, y - 49 - lift, 2, 6);
-    px(context, blink ? "#ff4d6d" : "#ffd24d", x - 1, y - 42 - lift, 2, 2);
+    drawPebbleSprite(context, x, y - 42 - lift, golem.type);
+    questMark(context, x, y - 50 - lift, time);
   }
 }
 
 function drawPebbleSprite(context, x, y, type) {
-  const glow = type === "crystal" ? "#ff7ad9" : "#4ff3ff";
-  px(context, OUTLINE, x - 4, y - 3, 8, 7);
-  px(context, OUTLINE, x - 3, y - 4, 6, 9);
-  px(context, STONE[4], x - 3, y - 3, 6, 6);
-  px(context, STONE[6], x - 3, y - 3, 3, 2);
-  px(context, STONE[2], x + 1, y + 1, 2, 2);
-  px(context, glow, x, y - 1, 2, 2);
+  sculpt(`pebble:${type}`, 20, 18, (s) => { const { body, glow } = GOLEM_PALETTES[type] || GOLEM_PALETTES.golem; s.rock(10, 9, 7, 6, body, { seed: 4, facets: 5 }); s.path([[8, 6], [11, 9], [10, 12]], glow[3]).px(11, 9, glow[5]); }).draw(context, x - 10, y - 9);
 }
 
 /** Pedrinha voando, com rastro de faíscas. */
@@ -305,8 +170,7 @@ export function drawPebble(context, pebble, time) {
     context.fillRect(Math.round(tx) - 2, Math.round(ty) - 2, 4, 4);
   }
   // Sombra no chão um pouco abaixo (a pedra voa).
-  context.fillStyle = "rgba(0,0,0,.35)";
-  context.fillRect(Math.round(pebble.x) - 3, Math.round(pebble.y) + 10, 6, 2);
+  castShadow(context, pebble.x, pebble.y + 12, 6, 2, 0.35);
   const spin = Math.floor(time * 16) % 2;
   drawPebbleSprite(context, Math.round(pebble.x), Math.round(pebble.y) - spin, pebble.type);
 }
@@ -331,12 +195,10 @@ export function drawReward(context, reward, time) {
   glow.addColorStop(1, "rgba(255,225,77,0)");
   context.fillStyle = glow;
   context.fillRect(cx - 26, cy - 30, 52, 52);
-  context.fillStyle = "rgba(0,0,0,.4)";
-  context.fillRect(cx - 9, cy + 12, 18, 3);
+  castShadow(context, cx, cy + 14, 12, 4, 0.4);
   const { rows, colors } = REWARD_PIXELS[reward.kind];
-  const sprite = spriteCanvas(`reward-${reward.kind}`, rows, colors);
-  const size = Math.round(sprite.width * 1.25 * appear);
-  if (size > 0) context.drawImage(sprite, Math.round(cx - size / 2), Math.round(cy - size / 2 - 4 + bob), size, size);
+  const image = iconPiece(`reward-${reward.kind}`, { rows, colors }), sprite = image.canvas(), size = Math.round(image.width * 1.25 * appear);
+  if (sprite && size > 0) context.drawImage(sprite, Math.round(cx - size / 2), Math.round(cy - size / 2 - 4 + bob), size, size);
   // Estrelinhas girando em volta.
   for (let i = 0; i < 3; i += 1) {
     const angle = time * 2.4 + (i / 3) * Math.PI * 2;

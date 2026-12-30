@@ -4,9 +4,13 @@
 // água escura com plâncton brilhando, lampiões pendurados nas vigas e as enguias
 // elétricas soltando faíscas amarelas.
 import { CRATE, EMPTY, TILE_SIZE, VOID, WALL } from "../shared/constants.js";
+import { drawHeart, drawNpc, faceOf, prop, questMark } from "./people.js";
+import { bolt, disc, dizzy, glow, ripple as waterRing, sparks, tube, warnTile } from "./fx.js";
+import { barrel, drawWater, floor, layer, piece, place, plankFloor, tintLayers, woodCrate } from "./props.js";
+import { INK, R, castShadow, hash as rand, mix, sculpt, solid } from "./sculpt.js";
 
 const T = TILE_SIZE;
-const OUT = "#0a0f1c";
+const OUT = INK;
 
 const px = (context, color, x, y, width, height) => {
   context.fillStyle = color;
@@ -18,26 +22,6 @@ function hash(x, y) {
   return value - Math.floor(value);
 }
 
-/** Elipse cheia em faixas de 2 px (visual de pixel art). */
-function pixelEllipse(context, cx, cy, rx, ry, color, step = 2) {
-  if (rx <= 0 || ry <= 0) return;
-  context.fillStyle = color;
-  for (let dy = -ry; dy < ry; dy += step) {
-    const mid = dy + step / 2;
-    const half = rx * Math.sqrt(Math.max(0, 1 - (mid * mid) / (ry * ry)));
-    if (half < 0.5) continue;
-    context.fillRect(Math.round(cx - half), Math.round(cy + dy), Math.max(1, Math.round(half * 2)), step);
-  }
-}
-
-const makeCanvas = (width, height) => {
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  const context = canvas.getContext("2d");
-  context.imageSmoothingEnabled = false;
-  return { canvas, context };
-};
 
 const isWater = (grid, columns, rows, x, y) => {
   if (x < 0 || y < 0 || x >= columns || y >= rows) return false;
@@ -48,286 +32,130 @@ const tileOf = (grid, columns, rows, x, y) => (x < 0 || y < 0 || x >= columns ||
 const isInnerPost = (grid, columns, rows, x, y) => tileOf(grid, columns, rows, x, y) === WALL
   && isWater(grid, columns, rows, x - 1, y) && isWater(grid, columns, rows, x + 1, y);
 
-// ------------------------------------------------------------------ tábuas
+// ------------------------------------------------------------------ tábuas, caixotes e bordas
 
-const BOARD = ["#7a4f2e", "#845632", "#6f4629", "#8c5c35"];
-const BOARD_LIGHT = "#a8743f";
-const BOARD_DARK = "#4a2e1b";
-const SEAM = "#24140c";
+// Madeira velha, molhada e azulada pela noite.
+const DECK = R.wood.map((color) => mix(color, "#26305e", 0.3));
+const BEAM = R.darkwood.map((color) => mix(color, "#1c2450", 0.2));
+const NIGHT_WATER = ["#061236", "#0a2050", "#0f346a", "#175086", "#3486b0", "#a4f4ff"];
+const PLANKS = plankFloor(DECK, { board: 10, seed: 14, light: 0.46, wear: 0.12 });
 
-function drawPlankTile(context, left, top, x, y, grid, columns, rows) {
-  // Quatro tábuas por casa, correndo na horizontal; as emendas mudam de lugar a cada fileira.
-  for (let board = 0; board < 4; board += 1) {
-    const by = top + board * 10;
-    const row = y * 4 + board;
-    const tone = BOARD[Math.floor(hash(Math.floor((x + (row % 3)) / 2), row) * BOARD.length)];
-    px(context, tone, left, by, T, 10);
-    px(context, BOARD_LIGHT, left, by, T, 2);
-    px(context, SEAM, left, by + 8, T, 2);
-    // Veios da madeira.
-    for (let i = 0; i < 2; i += 1) {
-      const gx = left + 2 + Math.floor(hash(x * 9 + i, row * 5) * 30);
-      px(context, BOARD_DARK, gx, by + 4 + (i % 2) * 2, 6 + Math.floor(hash(x, row + i) * 6), 2);
-    }
-    // Emenda com dois pregos.
-    if (((x + row) % 3) === 0) {
-      const sx = left + 4 + Math.floor(hash(x, row * 3) * 28);
-      px(context, SEAM, sx, by, 2, 10);
-      px(context, "#3a2418", sx + 2, by + 2, 2, 6);
-      px(context, "#c9d3db", sx - 3, by + 3, 2, 2);
-      px(context, "#c9d3db", sx + 3, by + 3, 2, 2);
-    }
+/** Beira do cais em volta de cada poço: ponta das tábuas, limo e a espessura da madeira. */
+const lip = (side) => sculpt(`pier-lip:${side}`, T, T, (s) => {
+  const moss = (x, y, w) => s.foliage(x, y, w, 2.6, R.moss, { seed: x + y, clump: 2.2, out: R.moss[0] });
+  if (side === "n") { s.slab(0, 0, T, 9, BEAM, { r: 0, light: 0.5, out: null }); s.rect(0, 0, T, 1, DECK[5]).rect(0, 8, T, 2, INK); for (let x = 0; x < T; x += 10) { s.rect(x, 1, 1, 7, BEAM[0]); s.px(x + 5, 4, R.steel[4]); } moss(9, 9, 5); moss(30, 10, 4); }
+  if (side === "s") { s.rect(0, 35, T, 4, DECK[4]).rect(0, 39, T, 1, DECK[1]).rect(0, 34, T, 1, INK); moss(18, 36, 6); }
+  if (side === "w") { s.rect(0, 0, 4, T, DECK[2]).rect(4, 0, 1, T, INK).rect(3, 0, 1, T, DECK[4]); moss(3, 22, 3); }
+  if (side === "e") { s.rect(36, 0, 4, T, DECK[2]).rect(35, 0, 1, T, INK).rect(36, 0, 1, T, DECK[4]); moss(37, 12, 3); }
+});
+
+const fishCrate = () => piece("pier-fish-crate", (s) => {
+  s.block(5, 32, 38, 36, R.wood, { top: 14, r: 3, light: 0.4, topLight: 0.2, topRamp: R.iron });
+  for (const [x, y, ramp, tilt] of [[13, 36, R.steel, -1], [24, 34, R.blue, 1], [34, 37, R.steel, 0], [19, 41, R.teal, 1], [31, 42, R.steel, -1]]) { s.poly([[x - 9, y - 4 + tilt], [x - 9, y + 4 + tilt], [x - 5, y]], ramp, 0.5); s.ball(x, y, 7, 3.8, ramp); s.px(x + 4, y - 1, INK).px(x + 3, y - 1, "#fff"); }
+  for (const y of [47, 56]) { s.slab(5, y, 38, 7, R.wood, { r: 1, light: 0.6 }); for (const x of [8, 39]) s.px(x, y + 3, R.steel[5]); }
+  for (const x of [5, 38]) s.slab(x, 44, 5, 24, R.wood, { r: 1, light: x < 10 ? 0.72 : 0.5 });
+});
+const crabTrap = () => piece("pier-crab-trap", (s) => {
+  s.slab(5, 32, 38, 36, ["#0e1838", "#14244a", "#1c3260", "#264476", "#3a6090", "#6a90b8"], { r: 6, light: 0.36 });
+  for (const side of [-1, 1]) { s.limb(24 + side * 7, 54, 1.4, 24 + side * 14, 60, 1.2, R.red); s.limb(24 + side * 8, 50, 1.8, 24 + side * 14, 46, 1.6, R.red); s.ball(24 + side * 14, 42, 4, 4, R.red); s.line(24 + side * 14, 38, 24 + side * 14, 42, INK); }
+  s.ball(24, 54, 10, 7, R.red); for (const x of [-3, 3]) { s.line(24 + x, 48, 24 + x, 45, INK); s.ball(24 + x, 44, 2, 2, R.white, { shine: false }); s.px(24 + x, 44, INK); } s.line(21, 57, 27, 57, INK);
+  // Malha de corda e aros por cima do caranguejo.
+  for (let i = -5; i < 8; i += 1) for (let y = 36; y < 66; y += 1) { const a = 8 + i * 8 + (y - 36) * 0.5, b = 42 - i * 8 - (y - 36) * 0.5; if (a > 6 && a < 42) s.px(a, y, y % 5 ? R.sand[3] : R.sand[5]); if (b > 6 && b < 42) s.px(b, y, R.sand[1]); }
+  for (const y of [31, 47, 63]) { s.slab(4, y, 40, 5, R.wood, { r: 2, light: 0.66 }); } for (const x of [4, 39]) s.slab(x, 31, 5, 37, R.wood, { r: 2, light: x < 10 ? 0.7 : 0.48 });
+  s.limb(20, 29, 1.2, 28, 29, 1.2, R.sand);
+});
+
+/** Viga de cima com escoras em X, cracas e cordas. */
+const topBeam = (width) => sculpt(`pier-top:${width}`, width, 46, (s) => {
+  s.rect(0, 0, width, 40, "#070a22");
+  for (let x = 0; x < width; x += 3) if (rand(x, 3) > 0.7) s.px(x, 6 + rand(x, 4) * 16, "#1a2656");
+  for (let x = 0; x < width; x += 120) { s.limb(x + 44, 2, 4, x + 116, 26, 4, BEAM); s.limb(x + 116, 2, 4, x + 44, 26, 4, BEAM); s.slab(x + 12, -2, 17, 34, BEAM, { light: 0.56, r: 1 }); s.line(x + 18, 2, x + 18, 24, BEAM[1]).line(x + 24, 4, x + 23, 20, BEAM[1]); }
+  s.slab(0, 23, width, 19, BEAM, { r: 1, light: 0.62, fall: 0.24 });
+  for (let x = 0; x < width; x += 1) { const g = Math.sin(x * 0.09) * 1.6; s.px(x, 30 + g, BEAM[1]).px(x, 36 + g * 0.6, BEAM[1]); }
+  for (let x = 20; x < width; x += 40) { s.ball(x, 32, 2.4, 2.4, R.steel); if (rand(x, 8) > 0.4) s.foliage(x + 14, 41, 8, 3.4, R.moss, { seed: x, clump: 2.8, out: R.moss[0] }); }
+});
+/** Estacas grossas dos lados, amarradas com corda. */
+const pilings = (height) => sculpt(`pier-side:${height}`, 44, height, (s) => {
+  s.rect(0, 0, 40, height, "#070a22");
+  for (const [cx, seed] of [[10, 1], [30, 2]]) {
+    s.shape(cx - 10, 0, cx + 10, height, (x, y) => Math.abs(x - cx - Math.sin(y * 0.03 + seed) * 0.8) < 9.4, (x, y) => { const v = (x - cx) / 9.4; return (v < -0.7 ? 0.5 : v < -0.2 ? 0.76 : v < 0.35 ? 0.56 : 0.32) - (Math.sin(x * 2.2 + Math.sin(y * 0.09 + seed) * 2) > 0.8 ? 0.16 : 0); }, BEAM);
+    for (let y = 60 + seed * 37; y < height; y += 97) { s.ball(cx, y, 4, 5, BEAM, { bias: -0.2, shine: false, out: BEAM[0] }); }
   }
-  // Tábuas molhadas e com limo na beira da água.
-  const wet = [[0, -1], [0, 1], [-1, 0], [1, 0]].map(([dx, dy]) => isWater(grid, columns, rows, x + dx, y + dy));
-  if (wet[0]) { px(context, "rgba(10,30,50,.35)", left, top, T, 6); px(context, "#3f6b3a", left + 6, top, 6, 2); px(context, "#3f6b3a", left + 26, top, 4, 2); }
-  if (wet[1]) { px(context, "rgba(10,30,50,.3)", left, top + 32, T, 8); px(context, "#4f7f44", left + 12, top + 36, 8, 2); }
-  if (wet[2]) { px(context, "rgba(10,30,50,.3)", left, top, 6, T); px(context, "#3f6b3a", left, top + 14, 2, 6); }
-  if (wet[3]) { px(context, "rgba(10,30,50,.3)", left + 34, top, 6, T); px(context, "#3f6b3a", left + 38, top + 22, 2, 8); }
-  // Detalhes soltos: corda enrolada, escama brilhando, mancha de óleo.
-  const detail = hash(x * 13 + 7, y * 17 + 1);
-  if (detail > 0.93) {
-    pixelEllipse(context, left + 28, top + 28, 7, 5, "#2a1b12");
-    pixelEllipse(context, left + 28, top + 28, 6, 4, "#c9a46a");
-    pixelEllipse(context, left + 28, top + 28, 3, 2, "#8a6a3a");
-    px(context, "#e8cd92", left + 24, top + 25, 4, 2);
-  } else if (detail > 0.86) {
-    px(context, "#cfe8f0", left + 10, top + 22, 2, 2);
-    px(context, "#8fb8c8", left + 12, top + 24, 2, 2);
-  }
-}
-
-// ------------------------------------------------------------------ caixotes
-
-function drawFishCrate(context, left, top) {
-  px(context, "rgba(5,8,20,.45)", left + 6, top + 32, 32, 6);
-  px(context, OUT, left + 3, top + 6, 34, 30);
-  px(context, "#9a6a3a", left + 5, top + 8, 30, 26);
-  // Peixes aparecendo por cima.
-  px(context, "#24323e", left + 6, top + 9, 28, 8);
-  for (const [fx, color] of [[8, "#c9d3db"], [16, "#9fb4c4"], [24, "#d8e2ea"]]) {
-    px(context, OUT, left + fx - 1, top + 8, 10, 6);
-    px(context, color, left + fx, top + 9, 8, 4);
-    px(context, "#ffffff", left + fx + 1, top + 9, 2, 2);
-    px(context, OUT, left + fx + 6, top + 10, 1, 1);
-  }
-  px(context, "#d8e2ea", left + 30, top + 4, 4, 6);
-  px(context, OUT, left + 30, top + 2, 4, 2);
-  // Ripas.
-  for (const sy of [18, 25]) { px(context, "#6b4527", left + 5, top + sy, 30, 2); px(context, "#c28b45", left + 5, top + sy - 2, 30, 2); }
-  px(context, "#c28b45", left + 5, top + 8, 2, 26);
-  px(context, "#5a3b26", left + 33, top + 8, 2, 26);
-  px(context, "#e8cd92", left + 7, top + 28, 8, 2);
-}
-
-function drawBarrel(context, left, top) {
-  px(context, "rgba(5,8,20,.45)", left + 8, top + 33, 28, 5);
-  pixelEllipse(context, left + 20, top + 21, 15, 15, OUT);
-  pixelEllipse(context, left + 20, top + 21, 13, 13, "#7a4a2a");
-  pixelEllipse(context, left + 18, top + 19, 9, 10, "#9a6238");
-  // Aros de metal.
-  for (const band of [12, 28]) { px(context, OUT, left + 7, top + band - 1, 26, 4); px(context, "#7f8a96", left + 8, top + band, 24, 2); px(context, "#c9d3db", left + 10, top + band, 6, 1); }
-  // Tampa com o raio pintado.
-  pixelEllipse(context, left + 20, top + 10, 11, 5, OUT);
-  pixelEllipse(context, left + 20, top + 10, 9, 4, "#b07a45");
-  px(context, "#ffe14d", left + 19, top + 7, 3, 2);
-  px(context, "#ffe14d", left + 18, top + 9, 3, 2);
-  px(context, "#ffe14d", left + 20, top + 11, 3, 2);
-}
-
-function drawTrap(context, left, top) {
-  px(context, "rgba(5,8,20,.45)", left + 5, top + 32, 32, 6);
-  px(context, OUT, left + 3, top + 8, 34, 28);
-  px(context, "#203440", left + 5, top + 10, 30, 24);
-  // Caranguejo lá dentro.
-  px(context, OUT, left + 13, top + 19, 14, 9);
-  px(context, "#e0503a", left + 14, top + 20, 12, 7);
-  px(context, "#ff8f6b", left + 15, top + 20, 6, 2);
-  px(context, "#ffffff", left + 16, top + 18, 2, 2);
-  px(context, "#ffffff", left + 22, top + 18, 2, 2);
-  px(context, "#e0503a", left + 10, top + 18, 3, 4);
-  px(context, "#e0503a", left + 27, top + 18, 3, 4);
-  // Malha da armadilha por cima.
-  for (let gx = 6; gx < 36; gx += 6) px(context, "#d8c8a0", left + gx, top + 10, 1, 24);
-  for (let gy = 12; gy < 34; gy += 6) px(context, "#d8c8a0", left + 5, top + gy, 30, 1);
-  px(context, "#8a5b31", left + 3, top + 8, 34, 3);
-  px(context, "#c28b45", left + 4, top + 8, 32, 1);
-  px(context, "#8a5b31", left + 3, top + 33, 34, 3);
-}
-
-// ------------------------------------------------------------------ bordas
-
-function drawTopBeam(context, left, top, x) {
-  // Por baixo do cais: escuro, com a viga grossa e o "X" de travamento.
-  px(context, "#0d0a12", left, top, T, T);
-  px(context, "#1c130f", left, top, T, 10);
-  if (x % 3 === 0) {
-    px(context, OUT, left + 14, top, 12, 26);
-    px(context, "#4a2e1b", left + 16, top, 8, 26);
-    px(context, "#6b4527", left + 16, top, 2, 26);
-  } else {
-    // Travamento diagonal.
-    const dir = x % 3 === 1 ? 1 : -1;
-    for (let i = 0; i < 12; i += 1) {
-      const bx = dir > 0 ? left + i * 3 : left + 36 - i * 3;
-      px(context, OUT, bx, top + 2 + i * 2, 6, 4);
-      px(context, "#3a2418", bx + 1, top + 3 + i * 2, 4, 2);
-    }
-  }
-  // Viga principal.
-  px(context, OUT, left, top + 24, T, 16);
-  px(context, "#5a3a24", left, top + 26, T, 12);
-  px(context, "#8a5b31", left, top + 26, T, 2);
-  px(context, "#3a2418", left, top + 36, T, 2);
-  if (x % 2) { px(context, "#c9d3db", left + 8, top + 31, 2, 2); px(context, "#c9d3db", left + 30, top + 31, 2, 2); }
-}
-
-function drawSidePiling(context, left, top, x, y) {
-  // Estacas grossas lado a lado (cerca do cais), com cracas e corda.
-  px(context, "#08101c", left, top, T, T);
-  for (const [lx, w] of [[2, 18], [20, 18]]) {
-    const tone = hash(x * 3 + lx, y) > 0.5 ? "#5a3a24" : "#4f3220";
-    px(context, OUT, left + lx - 1, top, w + 2, T);
-    px(context, tone, left + lx, top, w, T);
-    px(context, "#7a4f2e", left + lx + 2, top, 4, T);
-    px(context, "#2e1d12", left + lx + w - 4, top, 3, T);
-    // Anéis do tronco.
-    px(context, "#3a2418", left + lx + 7, top + 6 + Math.floor(hash(x, y + lx) * 20), 6, 2);
-  }
-  if (y % 3 === 1) {
-    px(context, OUT, left, top + 18, T, 7);
-    px(context, "#c9a46a", left, top + 19, T, 5);
-    for (let i = 0; i < T; i += 6) px(context, "#8a6a3a", left + i, top + 19, 3, 5);
-  }
-  for (let i = 0; i < 3; i += 1) {
-    const bx = left + 4 + Math.floor(hash(x * 7 + i, y * 3) * 30), by = top + 30 + Math.floor(hash(x + i, y * 5) * 8);
-    px(context, "#d8d4c8", bx, by, 3, 2);
-    px(context, "#8c8676", bx, by + 2, 3, 1);
-  }
-}
-
-function drawBottomBeam(context, left, top, x) {
-  // Viga da frente, sobre o mar aberto; aqui e ali uma boia e um rolo de corda.
-  px(context, "#08101c", left, top, T, T);
-  px(context, "#0b2948", left, top + 26, T, 14);
-  px(context, "#17507d", left + ((x * 7) % 20), top + 32, 12, 2);
-  px(context, OUT, left, top, T, 26);
-  px(context, "#5a3a24", left, top + 2, T, 20);
-  px(context, "#8a5b31", left, top + 2, T, 3);
-  px(context, "#3a2418", left, top + 18, T, 4);
-  px(context, "#2e1d12", left + (x % 2 ? 0 : 38), top + 2, 2, 20);
-  if (x === 3 || x === 9) {
-    // Boia salva-vidas laranja e branca.
-    pixelEllipse(context, left + 20, top + 13, 11, 10, OUT);
-    pixelEllipse(context, left + 20, top + 13, 9, 8, "#ff6a3d");
-    for (const [bx, by] of [[11, 11], [27, 11], [18, 5], [18, 19]]) px(context, "#f3efff", left + bx, top + by, 4, 3);
-    pixelEllipse(context, left + 20, top + 13, 4, 3, "#5a3a24");
-    px(context, "#ffb79b", left + 14, top + 7, 4, 2);
-  } else if (x === 6) {
-    pixelEllipse(context, left + 20, top + 14, 10, 7, OUT);
-    pixelEllipse(context, left + 20, top + 14, 9, 6, "#c9a46a");
-    pixelEllipse(context, left + 20, top + 14, 5, 3, "#8a6a3a");
-    px(context, "#e8cd92", left + 15, top + 10, 5, 2);
-  }
-}
+  for (let y = 66; y < height; y += 120) { for (const dy of [0, 5, 10]) { s.limb(1, y + dy + 2, 2.6, 39, y + dy, 2.6, R.sand); for (let x = 2; x < 40; x += 4) s.line(x, y + dy, x + 1, y + dy + 3, R.sand[1]); } }
+  for (let i = 0; i < height / 14; i += 1) { const x = 4 + rand(i, 5) * 32, y = rand(i, 6) * height; s.ball(x, y, 2.4, 2, R.cream, { shine: false }); s.px(x, y, R.cream[0]); if (i % 4 === 0) s.foliage(x, y + 6, 5, 3, R.moss, { seed: i, clump: 2.4, out: R.moss[0] }); }
+});
+/** Viga da frente, sobre o mar aberto, com boia salva-vidas e corda enrolada. */
+const bottomBeam = (width) => sculpt(`pier-bottom:${width}`, width, 52, (s) => {
+  s.rect(0, 36, width, 16, NIGHT_WATER[1]); for (let x = 0; x < width; x += 1) { const v = Math.sin(x * 0.13) + Math.sin(x * 0.31 + 2); if (v > 0.7) s.px(x, 42, NIGHT_WATER[4]); if (v < -0.9) s.px(x, 47, NIGHT_WATER[3]); }
+  s.slab(0, 10, width, 26, BEAM, { r: 1, light: 0.64, fall: 0.3 }); s.rect(0, 22, width, 1, BEAM[0]);
+  for (let x = 0; x < width; x += 1) { const g = Math.sin(x * 0.07 + 1) * 1.5; s.px(x, 16 + g, BEAM[1]).px(x, 29 + g, BEAM[1]); }
+  for (let x = 30; x < width; x += 80) { s.rect(x, 11, 1, 24, BEAM[0]); for (const dx of [-5, 6]) for (const y of [15, 28]) s.ball(x + dx, y, 1.8, 1.8, R.steel); }
+  for (const cx of [140, 380]) { s.ball(cx, 24, 16, 15, R.white); for (const [a, b] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) s.shape(cx - 16, 9, cx + 16, 39, (x, y) => ((x - cx) / 16) ** 2 + ((y - 24) / 15) ** 2 <= 1 && (a ? (x - cx) * a > 6 && Math.abs(y - 24) < 7 : (y - 24) * b > 6 && Math.abs(x - cx) < 7), (x, y) => 0.8 - (x - cx + 16) / 70 - (y - 9) / 90, R.red, { out: null }); s.ball(cx, 24, 7, 6.4, BEAM, { shine: false, bias: -0.2 }); }
+  for (const [r, y] of [[17, 27], [15, 23], [12, 19]]) { s.ball(260, y, r, 7, R.sand, { shine: false }); for (let a = 0; a < 26; a += 1) { const q = (a / 26) * Math.PI * 2; s.px(260 + Math.cos(q) * r * 0.86, y + Math.sin(q) * 5.6, R.sand[1]); } } s.ball(260, 18, 6, 2.6, R.sand, { bias: -0.5, shine: false });
+});
 
 /** Lampiões pendurados na viga de cima (o brilho é animado em drawPierAmbience). */
 export const PIER_LANTERNS = Object.freeze([{ x: 2, y: 0 }, { x: 6, y: 0 }, { x: 10, y: 0 }]);
 
-function drawLantern(context, cx, cy) {
-  px(context, OUT, cx - 1, cy - 14, 2, 8);
-  px(context, OUT, cx - 6, cy - 7, 12, 16);
-  px(context, "#2a1b12", cx - 5, cy - 6, 10, 2);
-  px(context, "#ffcf6b", cx - 4, cy - 4, 8, 9);
-  px(context, "#fff2b0", cx - 2, cy - 3, 3, 5);
-  px(context, "#2a1b12", cx - 5, cy + 5, 10, 3);
-}
+const lantern = () => sculpt("pier-lantern", 26, 40, (s) => {
+  s.line(13, 0, 13, 9, INK).line(12, 0, 12, 9, R.steel[3]); s.limb(8, 12, 1.2, 18, 12, 1.2, R.steel);
+  s.slab(6, 14, 14, 19, R.gold, { r: 4, light: 0.9, fall: 0.3 }); s.ball(13, 24, 3.4, 5, R.gold, { out: null, bias: 0.4 }); s.rect(12, 21, 2, 6, "#ffffff");
+  s.block(3, 9, 20, 7, R.copper, { top: 4, r: 3 }); s.block(4, 31, 18, 6, R.copper, { top: 3, r: 2 }); s.line(9, 16, 9, 31, R.copper[1]).line(17, 16, 17, 31, R.copper[1]);
+});
 
 /** Camada fixa: tábuas, caixotes e bordas (a água e as estacas do meio são animadas). */
 export function drawPierStatic(context, grid, columns, rows) {
-  px(context, "#0b2948", 0, 0, columns * T, rows * T);
-  for (let y = 0; y < rows; y += 1) {
-    for (let x = 0; x < columns; x += 1) {
-      const tile = grid[y * columns + x];
-      const left = x * T, top = y * T;
-      if (tile === EMPTY || tile === CRATE) drawPlankTile(context, left, top, x, y, grid, columns, rows);
-      if (tile === CRATE) {
-        const variant = Math.floor(hash(x * 5 + 2, y * 11 + 3) * 3);
-        if (variant === 0) drawFishCrate(context, left, top);
-        else if (variant === 1) drawBarrel(context, left, top);
-        else drawTrap(context, left, top);
-      }
-      if (tile !== WALL || isInnerPost(grid, columns, rows, x, y)) continue;
-      if (y === 0) drawTopBeam(context, left, top, x);
-      else if (y === rows - 1) drawBottomBeam(context, left, top, x);
-      else drawSidePiling(context, left, top, x, y);
-    }
+  const width = columns * T, height = rows * T;
+  floor(context, width, height, PLANKS, "pier");
+  const each = (paint) => { for (let y = 1; y < rows - 1; y += 1) for (let x = 1; x < columns - 1; x += 1) if (grid[y * columns + x] === CRATE) paint(x * T, y * T, x, y); };
+  // Rolos de corda e poças esquecidos nas tábuas.
+  for (let y = 1; y < rows - 1; y += 1) for (let x = 1; x < columns - 1; x += 1) {
+    if (grid[y * columns + x] !== EMPTY) continue;
+    const roll = hash(x * 13 + 7, y * 17 + 1);
+    if (roll > 0.9) sculpt("pier-rope", 26, 18, (s) => { for (const [r, h] of [[11, 7], [8, 5], [5, 3]]) s.ball(13, 9, r, h, R.sand, { shine: false, bias: -0.06, out: r > 10 ? INK : R.sand[1] }); s.limb(22, 13, 1.4, 25, 16, 1.2, R.sand); }).draw(context, x * T + 8, y * T + 13);
+    else if (roll > 0.74) sculpt("pier-puddle", 30, 16, (s) => { s.shape(0, 0, 30, 16, (a, b) => ((a - 15) / 14) ** 2 + ((b - 8) / (5.4 + Math.sin(a * 0.6) * 1.5)) ** 2 <= 1, (a, b) => 0.5 + Math.sin(a * 0.5 + b) * 0.16, NIGHT_WATER, { out: DECK[1] }); s.line(8, 6, 13, 6, NIGHT_WATER[5]); }).draw(context, x * T + 5, y * T + 12);
   }
+  context.fillStyle = "rgba(6,4,30,.45)"; context.fillRect(T, T, width - T * 2, 9);
+  each((left, top) => castShadow(context, left + 24, top + 35, 21, 7, 0.45));
+  topBeam(width).draw(context, 0, 0);
+  each((left, top, x, y) => { const variant = Math.floor(hash(x * 5 + 2, y * 11 + 3) * 4); place(context, variant === 0 ? fishCrate() : variant === 1 ? barrel("pier", R.wood, { mark: "bolt" }) : variant === 2 ? crabTrap() : woodCrate(1, R.wood), left, top); });
+  pilings(height).draw(context, 0, 0); pilings(height).draw(context, width - T, 0);
+  layer(context, bottomBeam(width), 0, height - 50, height - T);
   // Luz da noite: tudo fica num tom azulado; os lampiões (animados) esquentam a madeira por cima.
-  px(context, "rgba(16,26,70,.38)", 0, 0, columns * T, rows * T);
-  for (const lantern of PIER_LANTERNS) drawLantern(context, (lantern.x + 0.5) * T, lantern.y * T + 30);
+  tintLayers(context, width, height, "rgba(20,24,84,.2)");
+  for (const { x, y } of PIER_LANTERNS) lantern().draw(context, (x + 0.5) * T - 13, y * T + 8);
 }
 
 // ------------------------------------------------------------------ água
 
-let postSprite = null;
-function innerPostSprite() {
-  if (postSprite) return postSprite;
-  const { canvas, context } = makeCanvas(T, T + 12);
-  // Estaca grossa saindo da água: corpo, corda e o topo serrado.
-  px(context, OUT, 7, 10, 26, 34);
-  px(context, "#5a3a24", 9, 10, 22, 34);
-  px(context, "#7a4f2e", 11, 10, 4, 34);
-  px(context, "#3a2418", 25, 10, 4, 34);
-  px(context, "#2e1d12", 9, 34, 22, 10);
-  for (const [bx, by] of [[11, 36], [17, 38], [24, 35], [14, 40], [21, 41]]) { px(context, "#d8d4c8", bx, by, 3, 2); px(context, "#8c8676", bx, by + 2, 3, 1); }
-  px(context, "#3f6b3a", 9, 32, 22, 2);
-  // Corda amarrada.
-  px(context, OUT, 7, 20, 26, 6);
-  px(context, "#c9a46a", 8, 21, 24, 4);
-  for (let i = 9; i < 32; i += 5) px(context, "#8a6a3a", i, 21, 2, 4);
-  // Topo.
-  pixelEllipse(context, 20, 10, 14, 8, OUT);
-  pixelEllipse(context, 20, 10, 12, 6, "#a8743f");
-  pixelEllipse(context, 20, 10, 8, 4, "#8a5b31");
-  pixelEllipse(context, 20, 10, 4, 2, "#a8743f");
-  px(context, "#d9a466", 12, 6, 6, 2);
-  postSprite = canvas;
-  return canvas;
-}
+/** Estaca grossa saindo da água, com corda, limo e cracas. */
+const innerPost = () => piece("pier-post", (s) => {
+  s.drum(24, 18, 14, 46, BEAM, { ry: 6, topRamp: R.wood, topLight: 0.62 });
+  for (const [rx, ry] of [[9, 3.6], [5, 2]]) for (let i = 0; i < 60; i += 1) { const a = (i / 60) * Math.PI * 2; s.px(24 + Math.cos(a) * rx, 24 + Math.sin(a) * ry, R.wood[1]); }
+  for (const x of [15, 20, 28, 33]) for (let y = 32; y < 60; y += 1) if (rand(x, y >> 2) > 0.35) s.px(x, y, BEAM[1]);
+  for (const y of [36, 41]) { s.shape(8, y - 3, 40, y + 8, (a, b) => { const v = (a - 24) / 15.4; return Math.abs(v) <= 1 && Math.abs(b - y - Math.sqrt(1 - v * v) * 4) < 2.4; }, (a) => 0.9 - Math.abs(a - 19) / 26, R.sand); }
+  s.foliage(24, 60, 13, 4.4, R.moss, { seed: 4, clump: 3, out: R.moss[0] }); for (const [x, y] of [[15, 54], [31, 52], [35, 57], [19, 51]]) { s.ball(x, y, 2.2, 1.9, R.cream, { shine: false }); s.px(x, y, R.cream[0]); }
+});
 
-function drawWaterTile(context, left, top, x, y, time, grid, columns, rows) {
-  px(context, "#0a2544", left, top, T, T);
-  px(context, "#0d2d52", left, top + 8, T, 24);
-  // Ondinhas em pixel que andam devagar (e um reflexo da lua tremulando).
-  for (let row = 0; row < 5; row += 1) {
-    const wy = top + 4 + row * 8;
-    const shift = Math.floor((time * 10 + hash(x, y + row) * 40 + row * 7) % 40);
-    const segment = 8 + Math.floor(hash(x + row, y) * 10);
-    const sx = left + ((shift + row * 13) % 40);
-    px(context, "#17497a", Math.min(sx, left + T - segment), wy, segment, 2);
-    if (row % 2 === 0) px(context, "#2f74a8", Math.min(sx + 2, left + T - 6), wy, 6, 2);
-  }
-  const shimmer = Math.sin(time * 2.2 + x * 1.7 + y * 0.6);
-  if (shimmer > 0.6) px(context, "#8fd6ff", left + 10 + Math.floor(hash(x, y) * 16), top + 18 + Math.floor(hash(y, x) * 10), 8, 2);
+const wells = new Map();
+/** Grade com as estacas do meio contadas como água, para o desenho da água passar por baixo delas. */
+function wellGrid(grid, columns, rows) {
+  if (!wells.has(grid)) { if (wells.size > 40) wells.clear(); wells.set(grid, [...grid].map((cell, i) => (isInnerPost(grid, columns, rows, i % columns, Math.floor(i / columns)) ? VOID : cell)).join("")); }
+  return wells.get(grid);
+}
+function drawWaterEdges(context, x, y, time, water) {
+  const left = x * T, top = y * T;
+  if (!water(x, y - 1)) { px(context, "rgba(3,4,26,.5)", left, top + 9, T, 8); lip("n").draw(context, left, top); }
+  if (!water(x - 1, y)) { px(context, "rgba(3,4,26,.4)", left + 4, top, 5, T); lip("w").draw(context, left, top); }
+  if (!water(x + 1, y)) lip("e").draw(context, left, top);
+  if (!water(x, y + 1)) lip("s").draw(context, left, top);
   // Plâncton brilhando.
   for (let i = 0; i < 2; i += 1) {
     const blink = Math.sin(time * 3 + hash(x * 3 + i, y * 7) * 12);
     if (blink < 0.55) continue;
-    const bx = left + 4 + Math.floor(hash(x * 11 + i, y * 2) * 32), by = top + 4 + Math.floor(hash(x, y * 13 + i) * 32);
-    px(context, blink > 0.85 ? "#9ffcff" : "#2fb8c8", bx, by, 2, 2);
+    const bx = left + 7 + Math.floor(hash(x * 11 + i, y * 2) * 26), by = top + 14 + Math.floor(hash(x, y * 13 + i) * 18);
+    px(context, "rgba(60,220,240,.35)", bx - 1, by - 1, 4, 4); px(context, blink > 0.85 ? "#d8ffff" : "#4fe0ee", bx, by, 2, 2);
   }
-  // Sombra e espessura das tábuas em volta do poço (visão 3/4: a beira de cima aparece mais).
-  const solid = (dx, dy) => !isWater(grid, columns, rows, x + dx, y + dy);
-  if (solid(0, -1)) {
-    px(context, "#3a2418", left, top, T, 6);
-    px(context, "#5a3a24", left, top, T, 2);
-    px(context, "rgba(2,8,20,.55)", left, top + 6, T, 6);
-    px(context, "#3f6b3a", left + 4 + Math.floor(hash(x, y) * 20), top + 5, 6, 2);
-  }
-  if (solid(-1, 0)) px(context, "rgba(2,8,20,.45)", left, top, 5, T);
-  if (solid(1, 0)) px(context, "rgba(2,8,20,.3)", left + T - 3, top, 3, T);
-  if (solid(0, 1)) { px(context, "rgba(160,230,255,.18)", left, top + T - 4, T, 2); }
 }
 
 /** Ponto (em px) de uma posição contínua do anel de 8 tiles em volta da estaca. */
@@ -341,32 +169,22 @@ function ringPoint(pond, pos) {
 }
 
 const EEL_COLORS = {
-  eel: { body: "#2f8f86", dark: "#1d5f5c", light: "#5fd0bd", spot: "#ffe14d", glow: "rgba(255,225,77,", eye: "#fff6a8" },
-  queen: { body: "#7a3fc0", dark: "#4a2380", light: "#b47cff", spot: "#ff7bf2", glow: "rgba(255,123,242,", eye: "#ffffff" },
+  eel: { ramp: ["#0a2c44", "#0f4c5c", "#1a7476", "#2ca48c", "#6ad8ac", "#d0ffd8"], spot: R.gold, light: "#ffe14d" },
+  queen: { ramp: ["#280e58", "#451a86", "#6e2cb4", "#9c4ce0", "#cc88f8", "#f4d8ff"], spot: R.pink, light: "#ff7bf2" },
 };
 
 function drawUnderwaterEel(context, eel, time) {
-  const colors = EEL_COLORS[eel.type];
-  const size = eel.type === "queen" ? 1.25 : 1;
-  for (let i = 7; i >= 0; i -= 1) {
-    const point = ringPoint(eel.pond, eel.pos - eel.heading * i * 0.16);
-    const sway = Math.sin(time * 7 + i * 0.9 + eel.wiggle) * 3;
-    const r = Math.max(2, (6 - i * 0.5) * size);
-    pixelEllipse(context, point.x + sway * 0.6, point.y + sway * 0.4, r + 1, r, "rgba(3,12,28,.75)");
-    if (i % 2 === 0 && Math.sin(time * 5 + i) > -0.2) px(context, `${colors.glow}.7)`, point.x - 1 + sway * 0.6, point.y - 1, 2, 2);
-  }
+  const { light } = EEL_COLORS[eel.type], size = eel.type === "queen" ? 1.25 : 1, points = [];
+  for (let i = 0; i <= 14; i += 1) { const point = ringPoint(eel.pond, eel.pos - eel.heading * i * 0.09), sway = Math.sin(time * 7 + i * 0.5 + eel.wiggle) * 3; points.push({ x: point.x + sway * 0.6, y: point.y + sway * 0.4 }); }
+  for (let i = 14; i >= 0; i -= 1) disc(context, points[i].x, points[i].y, Math.max(2, (8 - i * 0.42) * size), "#050d2c");
+  for (let i = 14; i >= 0; i -= 1) disc(context, points[i].x - 1, points[i].y - 1, Math.max(1, (5 - i * 0.3) * size), "#0e3a66");
+  for (let i = 1; i < 14; i += 3) if (Math.sin(time * 5 + i) > -0.2) { glow(context, points[i].x, points[i].y, 7, light, 0.5); px(context, light, points[i].x - 1, points[i].y - 1, 2, 2); }
+  for (const side of [-1, 1]) px(context, light, points[0].x + side * 3 - 1, points[0].y - 1, 2, 2);
 }
 
 function drawRipple(context, ripple) {
-  const p = ripple.age / 1.2;
-  const r = (ripple.big ? 8 : 5) + p * (ripple.big ? 18 : 12);
-  context.globalAlpha = Math.max(0, 1 - p);
-  context.strokeStyle = "#9fe8ff";
-  context.lineWidth = 2;
-  context.beginPath();
-  context.ellipse(Math.round(ripple.x), Math.round(ripple.y + 4), r, r * 0.55, 0, 0, Math.PI * 2);
-  context.stroke();
-  context.globalAlpha = 1;
+  const p = ripple.age / 1.2, r = (ripple.big ? 8 : 5) + p * (ripple.big ? 18 : 12);
+  waterRing(context, ripple.x, ripple.y + 4, r, 1 - p); waterRing(context, ripple.x, ripple.y + 4, r * 0.6, 0.8 - p);
 }
 
 /**
@@ -374,176 +192,77 @@ function drawRipple(context, ripple) {
  * Vem logo depois da camada fixa, antes de bombas e personagens.
  */
 export function drawPierWater(context, grid, columns, rows, time, stage) {
-  for (let y = 0; y < rows; y += 1) {
-    for (let x = 0; x < columns; x += 1) {
-      const inner = isInnerPost(grid, columns, rows, x, y);
-      if (grid[y * columns + x] !== VOID && !inner) continue;
-      drawWaterTile(context, x * T, y * T, x, y, time, grid, columns, rows);
-    }
-  }
+  const pool = wellGrid(grid, columns, rows), water = (x, y) => x >= 0 && y >= 0 && x < columns && y < rows && pool[y * columns + x] === VOID;
+  drawWater(context, pool, columns, rows, time, { ramp: NIGHT_WATER, seed: 6, light: 0.36, scale: 1.2 });
   if (stage) {
     for (const eel of stage.eels) if (eel.alive && eel.state === "swim") drawUnderwaterEel(context, eel, time);
     for (const ripple of stage.ripples) drawRipple(context, ripple);
   }
+  for (let y = 0; y < rows; y += 1) for (let x = 0; x < columns; x += 1) if (water(x, y)) drawWaterEdges(context, x, y, time, water);
   // Estacas no meio dos poços, com a ondinha em volta da base.
-  const sprite = innerPostSprite();
-  for (let y = 0; y < rows; y += 1) {
-    for (let x = 0; x < columns; x += 1) {
-      if (!isInnerPost(grid, columns, rows, x, y)) continue;
-      const wave = Math.round(Math.sin(time * 2 + x) * 1.5);
-      pixelEllipse(context, x * T + 20, y * T + 36, 17 + wave, 5, "rgba(159,232,255,.35)");
-      context.drawImage(sprite, x * T, y * T - 8);
-    }
+  for (let y = 0; y < rows; y += 1) for (let x = 0; x < columns; x += 1) {
+    if (!isInnerPost(grid, columns, rows, x, y)) continue;
+    innerPost().draw(context, x * T - 4, y * T - 34);
+    waterRing(context, x * T + 20, y * T + 28, 17 + Math.sin(time * 2 + x) * 1.5, 0.8); waterRing(context, x * T + 20, y * T + 29, 21 + Math.sin(time * 2 + x + 1) * 1.5, 0.35);
   }
 }
 
 // ------------------------------------------------------------------ enguias fora d'água
 
-function drawEelHead(context, cx, baseY, eel, time, rise, { mouthOpen = false, dizzy = false } = {}) {
-  const colors = EEL_COLORS[eel.type];
-  const queen = eel.type === "queen";
-  const flash = eel.hitFlash > 0 && Math.floor(eel.hitFlash * 20) % 2 === 0;
-  const body = flash ? "#ffffff" : colors.body;
-  const dark = flash ? "#ffe4a8" : colors.dark;
-  const light = flash ? "#ffffff" : colors.light;
-  const w = queen ? 12 : 10;
-  const neck = Math.max(4, Math.round(rise));
-  const top = baseY - neck - 14;
-  const sway = Math.round(Math.sin(time * 6 + eel.wiggle) * 2);
-  // Pescoço saindo da água.
-  px(context, OUT, cx - w + 2 + sway, top + 10, (w - 2) * 2, neck + 6);
-  px(context, dark, cx - w + 4 + sway, top + 10, (w - 4) * 2, neck + 4);
-  px(context, body, cx - w + 4 + sway, top + 10, 6, neck + 4);
-  for (let sy = top + 14; sy < baseY - 2; sy += 6) px(context, colors.spot, cx - 2 + sway, sy, 3, 2);
-  // Cabeça.
-  const hx = cx + sway;
-  pixelEllipse(context, hx, top + 6, w + 1, 9, OUT);
-  pixelEllipse(context, hx, top + 6, w - 1, 7, body);
-  pixelEllipse(context, hx - 3, top + 3, w - 5, 3, light);
-  px(context, dark, hx - w + 2, top + 9, (w - 2) * 2, 2);
-  // Olhos.
-  if (dizzy) {
-    for (const ex of [-6, 3]) { px(context, OUT, hx + ex, top + 3, 4, 1); px(context, OUT, hx + ex + 1, top + 2, 2, 3); }
-  } else {
-    for (const ex of [-7, 3]) {
-      px(context, OUT, hx + ex - 1, top + 1, 6, 6);
-      px(context, colors.eye, hx + ex, top + 2, 4, 4);
-      px(context, OUT, hx + ex + 2, top + 3, 2, 3);
-    }
-    px(context, OUT, hx - 8, top, 5, 1);
-    px(context, OUT, hx + 4, top, 5, 1);
+/** Cabeça da enguia (48×48), de frente: focinho largo, barbatanas em leque e a coroa da rainha. */
+const eelHead = (type, mode) => sculpt(`eel-head:${type}:${mode}`, 56, 52, (s) => {
+  const { ramp, spot } = EEL_COLORS[type], queen = type === "queen", cx = 28, cy = 28, w = queen ? 15 : 13;
+  for (const side of [-1, 1]) { s.poly([[cx + side * (w - 3), cy - 2], [cx + side * (w + 10), cy - 9], [cx + side * (w + 8), cy - 1], [cx + side * (w + 11), cy + 5], [cx + side * (w - 2), cy + 6]], spot, (x) => (side < 0 ? 0.8 : 0.55) - Math.abs(x - cx) / 90); s.line(cx + side * w, cy, cx + side * (w + 8), cy - 6, spot[1]).line(cx + side * w, cy + 3, cx + side * (w + 8), cy + 3, spot[1]); }
+  s.poly([[cx - 4, cy - 9], [cx, cy - 20], [cx + 5, cy - 9]], spot, (x) => 0.85 - (x - cx + 4) / 22);
+  s.ball(cx, cy, w, 11.5, ramp, { power: 2.4 });
+  s.ball(cx, cy + 6, w * 0.72, 5.6, ramp, { out: null, shine: false, bias: 0.24 });
+  for (const [a, b] of [[-w * 0.6, -6], [w * 0.55, -7], [0, -8]]) s.ball(cx + a, cy + b, 1.6, 1.4, spot, { out: ramp[1], shine: false });
+  for (const side of [-1, 1]) {
+    const ex = cx + side * 6.4;
+    if (mode === "dizzy") { s.line(ex - 2, cy - 4, ex + 2, cy, INK).line(ex + 2, cy - 4, ex - 2, cy, INK); continue; }
+    s.ball(ex, cy - 2, 4, 4.2, spot, { bias: 0.25, shine: false }); s.rect(ex + (side < 0 ? 0 : -1), cy - 4, 2, 5, INK).px(ex - 2, cy - 4, "#ffffff"); s.line(ex - side * 4, cy - 5, ex + side * 4, cy - 8, INK).line(ex - side * 4, cy - 6, ex + side * 4, cy - 9, ramp[0]);
   }
-  // Boca.
-  if (mouthOpen) {
-    px(context, OUT, hx - 5, top + 8, 10, 6);
-    px(context, "#5a1030", hx - 4, top + 9, 8, 4);
-    px(context, "#ffffff", hx - 4, top + 9, 2, 2);
-    px(context, "#ffffff", hx + 2, top + 9, 2, 2);
-  } else {
-    px(context, OUT, hx - 4, top + 10, 8, 2);
-  }
-  // Barbatana e coroa da rainha.
-  px(context, OUT, hx - 2, top - 5, 4, 3);
-  px(context, colors.spot, hx - 1, top - 4, 2, 2);
-  if (queen) {
-    px(context, OUT, hx - 9, top - 8, 18, 6);
-    px(context, "#ffd24d", hx - 8, top - 6, 16, 3);
-    for (const sx of [-8, -2, 4]) { px(context, OUT, sx + hx - 1, top - 12, 6, 5); px(context, "#ffd24d", sx + hx, top - 11, 4, 4); }
-    px(context, "#ff4fa3", hx - 1, top - 6, 2, 2);
-    px(context, "#fff2a8", hx - 7, top - 6, 3, 1);
-  }
-  // Barbatanas laterais.
-  px(context, OUT, hx - w - 4, top + 6, 5, 5);
-  px(context, light, hx - w - 3, top + 7, 3, 3);
-  px(context, OUT, hx + w - 1, top + 6, 5, 5);
-  px(context, light, hx + w, top + 7, 3, 3);
+  if (mode === "open") { s.ball(cx, cy + 7, 7.4, 5.6, R.red, { bias: -0.35, shine: false }); for (const dx of [-5, -2, 2, 5]) s.poly([[cx + dx - 1.6, cy + 2.4], [cx + dx + 1.6, cy + 2.4], [cx + dx, cy + 6]], R.white, 0.95, { out: null }); s.ball(cx, cy + 10, 3.4, 1.8, R.pink, { out: null }); }
+  else { s.path([[cx - 7, cy + 5], [cx - 3, cy + 7], [cx + 3, cy + 7], [cx + 7, cy + 5]], INK); for (const dx of [-4, 4]) s.px(cx + dx, cy + 7, "#ffffff").px(cx + dx, cy + 8, "#ffffff"); }
+  if (queen) { s.poly([[cx - 11, cy - 9], [cx - 13, cy - 21], [cx - 6, cy - 14], [cx, cy - 24], [cx + 6, cy - 14], [cx + 13, cy - 21], [cx + 11, cy - 9]], R.gold, (x, y) => 0.95 - (x - cx + 13) / 56 - (y - cy + 24) / 60); s.ball(cx, cy - 13, 2.4, 2.6, R.pink); for (const side of [-1, 1]) s.ball(cx + side * 7, cy - 12, 1.6, 1.6, R.cyan); }
+});
+
+function drawEelHead(context, cx, baseY, eel, time, rise, { mouthOpen = false, dizzy: stunned = false } = {}) {
+  const { ramp, spot } = EEL_COLORS[eel.type], flash = eel.hitFlash > 0 && Math.floor(eel.hitFlash * 20) % 2 === 0;
+  const neck = Math.max(4, Math.round(rise)), top = baseY - neck - 14, sway = Math.sin(time * 6 + eel.wiggle) * 2.4, r = eel.type === "queen" ? 11 : 9;
+  // Pescoço saindo da água, em curva.
+  const count = Math.ceil((neck + 12) / 3), points = Array.from({ length: count + 1 }, (_, i) => { const p = i / count; return { x: cx + sway * p + Math.sin(p * 3 + time * 5) * 1.4, y: baseY - (neck + 10) * p }; });
+  tube(context, points, () => r, ramp, { flash });
+  if (!flash) for (let i = 1; i < points.length - 2; i += 2) disc(context, points[i].x + 1, points[i].y, 2, spot[3]);
+  const image = eelHead(eel.type, stunned ? "dizzy" : mouthOpen ? "open" : "closed"), hx = Math.round(cx + sway);
+  (flash ? solid(image) : image).draw(context, hx - 28, top - 23);
   return { x: hx, y: top + 6 };
 }
 
-/** Faíscas em volta da enguia carregando o choque. */
-function drawSparks(context, cx, cy, time, color, amount = 6, radius = 18) {
-  for (let i = 0; i < amount; i += 1) {
-    const a = time * 5 + i * ((Math.PI * 2) / amount);
-    const r = radius + Math.sin(time * 13 + i) * 5;
-    const sx = cx + Math.cos(a) * r, sy = cy + Math.sin(a) * r * 0.7;
-    px(context, color, sx - 1, sy - 3, 2, 6);
-    px(context, color, sx - 3, sy - 1, 6, 2);
-    px(context, "#ffffff", sx - 1, sy - 1, 2, 2);
-  }
-}
-
-/** Linha de raio em zigue-zague, estável por alguns quadros (sem tremer demais). */
-function drawBolt(context, x1, y1, x2, y2, seed, time) {
-  const segments = 5;
-  const frame = Math.floor(time * 18);
-  const points = [[x1, y1]];
-  for (let i = 1; i < segments; i += 1) {
-    const p = i / segments;
-    const jitter = (hash(seed * 3 + i, frame) - 0.5) * 16;
-    const nx = -(y2 - y1), ny = x2 - x1;
-    const len = Math.hypot(nx, ny) || 1;
-    points.push([x1 + (x2 - x1) * p + (nx / len) * jitter, y1 + (y2 - y1) * p + (ny / len) * jitter]);
-  }
-  points.push([x2, y2]);
-  for (const [width, color] of [[6, "rgba(79,243,255,.35)"], [4, "#4ff3ff"], [2, "#ffffff"]]) {
-    context.strokeStyle = color;
-    context.lineWidth = width;
-    context.lineJoin = "miter";
-    context.beginPath();
-    points.forEach(([x, y], index) => (index ? context.lineTo(Math.round(x), Math.round(y)) : context.moveTo(Math.round(x), Math.round(y))));
-    context.stroke();
-  }
-}
-
 /** Pedaço da rede: trouxa de malha com boias de cortiça. */
-export function drawNetPiece(context, cx, cy, time, { glow = true } = {}) {
-  if (glow) {
-    const pulse = 0.5 + Math.sin(time * 4) * 0.5;
-    pixelEllipse(context, cx, cy + 9, 16 + pulse * 3, 5, `rgba(255,225,77,${(0.25 + pulse * 0.2).toFixed(2)})`);
-  }
-  px(context, "rgba(5,8,20,.45)", cx - 12, cy + 8, 24, 4);
-  pixelEllipse(context, cx, cy, 14, 10, OUT);
-  pixelEllipse(context, cx, cy, 12, 8, "#2c4250");
-  // Malha.
-  context.fillStyle = "#e8dcb8";
-  for (let i = -12; i <= 12; i += 5) {
-    for (let j = -8; j <= 8; j += 2) {
-      const a = cx + i + j * 0.5, b = cy + j;
-      if (((a - cx) / 12) ** 2 + ((b - cy) / 8) ** 2 < 1) context.fillRect(Math.round(a), Math.round(b), 1, 1);
-      const c2 = cx + i - j * 0.5;
-      if (((c2 - cx) / 12) ** 2 + ((b - cy) / 8) ** 2 < 1) context.fillRect(Math.round(c2), Math.round(b), 1, 1);
-    }
-  }
-  // Boias.
-  for (const [fx, fy] of [[-9, -4], [8, -5], [0, 5]]) {
-    px(context, OUT, cx + fx - 3, cy + fy - 3, 7, 6);
-    px(context, "#ff8f3d", cx + fx - 2, cy + fy - 2, 5, 4);
-    px(context, "#ffd0a0", cx + fx - 2, cy + fy - 2, 2, 1);
-  }
-  // Brilho girando.
-  if (glow && Math.floor(time * 3) % 3 === 0) {
-    px(context, "#ffffff", cx + 10, cy - 12, 2, 6);
-    px(context, "#ffffff", cx + 8, cy - 10, 6, 2);
-  }
+export function drawNetPiece(context, cx, cy, time, { glow: lit = true } = {}) {
+  if (lit) glow(context, cx, cy, 26 + Math.sin(time * 4) * 3, "#ffe14d", 0.42);
+  castShadow(context, cx, cy + 10, 15, 4, 0.4);
+  sculpt("net-bundle", 40, 32, (s) => {
+    s.ball(20, 16, 16, 12, ["#16244a", "#1e345e", "#2a4a78", "#3c6490", "#6490b0", "#a8c8d8"], { shine: false });
+    for (let y = 4; y < 29; y += 1) for (let x = 3; x < 37; x += 1) if (((x - 20) / 16) ** 2 + ((y - 16) / 12) ** 2 < 0.98) { const a = (x + y + Math.round(Math.sin(y * 0.4) * 1.5)) % 6, b = (x - y + 60 + Math.round(Math.sin(x * 0.4) * 1.5)) % 6; if (!a || !b) s.px(x, y, !a && !b ? R.sand[5] : y < 14 ? R.sand[4] : R.sand[2]); }
+    s.limb(27, 25, 1.4, 36, 28, 1.2, R.sand);
+    for (const [x, y] of [[8, 11], [29, 9], [20, 24], [17, 5]]) s.ball(x, y, 4, 3.4, R.copper);
+  }).draw(context, cx - 20, cy - 16);
+  if (lit) sparks(context, cx, cy - 2, time * 0.5, { amount: 2, radius: 17, color: R.gold[4] });
 }
 
 /** Avisos no chão, raios, enguias de fora d'água e os pedaços da rede. */
-export function drawPierEntities(context, stage, time) {
-  if (!stage) return;
+export function drawPierEntities(context, stage, time, { heroY = 0, drawHero = () => {}, drawFront = () => {} } = {}) {
+  if (!stage) { drawHero(); drawFront(); return; }
   // Aviso: casas que vão levar choque piscam em amarelo.
-  for (const tile of stage.danger) {
-    const blink = Math.floor(time * (6 + tile.warn * 10)) % 2;
-    const alpha = 0.18 + tile.warn * 0.3 + (blink ? 0.12 : 0);
-    px(context, `rgba(255,225,77,${alpha.toFixed(2)})`, tile.x * T + 2, tile.y * T + 2, T - 4, T - 4);
-    const color = blink ? "#ffe14d" : "#ff6b3d";
-    for (const [cx, cy, w, h] of [[2, 2, 8, 2], [2, 2, 2, 8], [30, 2, 8, 2], [36, 2, 2, 8], [2, 36, 8, 2], [2, 30, 2, 8], [30, 36, 8, 2], [36, 30, 2, 8]]) px(context, color, tile.x * T + cx, tile.y * T + cy, w, h);
-  }
+  for (const tile of stage.danger) warnTile(context, tile, tile.warn, time, "255,204,61");
   // Casas eletrificadas.
   for (const zap of stage.zaps) {
     const fade = 1 - zap.age / zap.life;
     for (const tile of zap.tiles) {
-      px(context, `rgba(159,252,255,${(0.2 + fade * 0.35).toFixed(2)})`, tile.x * T, tile.y * T, T, T);
-      if (Math.floor(time * 20 + tile.x) % 2) px(context, "#ffffff", tile.x * T + 8 + ((tile.y * 7) % 20), tile.y * T + 10, 2, 2);
+      px(context, `rgba(159,252,255,${(0.2 + fade * 0.35).toFixed(2)})`, tile.x * T + 1, tile.y * T + 1, T - 2, T - 2);
+      sparks(context, (tile.x + 0.5) * T, (tile.y + 0.5) * T, time + tile.x, { amount: 2, radius: 12, color: R.cyan[4] });
     }
   }
   for (const net of stage.nets) {
@@ -554,7 +273,18 @@ export function drawPierEntities(context, stage, time) {
     const bob = p >= 1 ? Math.round(Math.sin(net.age * 4) * 2) : 0;
     drawNetPiece(context, x, y + bob, time, { glow: p >= 1 });
   }
-  for (const eel of stage.eels) {
+  // As enguias entram na fila de profundidade: quem está mais embaixo cobre quem está atrás.
+  const eels = [...stage.eels].sort((a, b) => a.y - b.y);
+  for (const eel of eels) if (eel.y <= heroY) drawSurfaceEel(context, stage, eel, time);
+  drawHero(); drawFront();
+  for (const eel of eels) if (eel.y > heroY) drawSurfaceEel(context, stage, eel, time);
+  for (const eel of eels) if (eel.alive && eel.state === "zap") {
+    const zap = stage.zaps.find((entry) => entry.eelId === eel.id);
+    zap?.tiles.forEach((tile, index) => bolt(context, eel.x, eel.y - 20, (tile.x + 0.5) * T, (tile.y + 0.5) * T, eel.id * 10 + index, time));
+  }
+}
+
+function drawSurfaceEel(context, stage, eel, time) {
     const colors = EEL_COLORS[eel.type];
     const rules = stage.rules[eel.type];
     if (!eel.alive) {
@@ -562,51 +292,36 @@ export function drawPierEntities(context, stage, time) {
       const p = eel.dying / 1.1;
       context.globalAlpha = Math.max(0, 1 - p);
       drawEelHead(context, eel.x, eel.y + 6 + p * 8, eel, time, 4, { dizzy: true });
-      for (let i = 0; i < 3; i += 1) {
-        const a = time * 6 + i * 2.1;
-        px(context, "#ffe14d", eel.x + Math.cos(a) * 12 - 1, eel.y - 22 + Math.sin(a) * 4, 3, 3);
-      }
+      dizzy(context, eel.x, eel.y - 34, time);
       context.globalAlpha = 1;
-      continue;
+      return;
     }
-    if (eel.state === "swim") continue;
+    if (eel.state === "swim") return;
     let rise = 0;
     if (eel.state === "rise") rise = Math.min(1, eel.stateTime / Math.min(rules.rise, 0.5)) * 14;
     else if (eel.state === "zap") rise = 18;
     else if (eel.state === "dive") rise = Math.max(0, 1 - eel.stateTime / rules.dive) * 16;
     // Corcovas do corpo atrás da cabeça.
     const back = ringPoint(eel.pond, eel.pos - eel.heading * 0.45);
-    pixelEllipse(context, back.x, back.y + 4, 8, 5, OUT);
-    pixelEllipse(context, back.x, back.y + 3, 6, 3, colors.body);
-    px(context, colors.spot, back.x - 1, back.y + 1, 3, 2);
+    const hump = [-9, -5, 0, 5, 9].map((dx) => ({ x: back.x + dx, y: back.y + 5 - Math.cos(dx / 8) * 5 }));
+    tube(context, hump, () => 6, colors.ramp); disc(context, back.x, back.y - 2, 2, colors.spot[3]);
+    waterRing(context, back.x, back.y + 9, 15, 0.7);
     // Água borbulhando em volta.
-    const ring = 10 + Math.sin(time * 9) * 2;
-    pixelEllipse(context, eel.x, eel.y + 6, ring + 4, 5, "rgba(159,232,255,.45)");
-    const head = drawEelHead(context, eel.x, eel.y + 6, eel, time, rise, { mouthOpen: eel.state === "zap" });
-    if (eel.state === "rise") {
-      context.fillStyle = `${colors.glow}${(0.18 + Math.min(1, eel.stateTime / rules.rise) * 0.3).toFixed(2)})`;
-      context.beginPath();
-      context.arc(head.x, head.y, 22, 0, Math.PI * 2);
-      context.fill();
-      drawSparks(context, head.x, head.y, time, colors.spot, eel.type === "queen" ? 8 : 6);
-    }
-    if (eel.state === "zap") {
-      context.fillStyle = `${colors.glow}.35)`;
-      context.beginPath();
-      context.arc(head.x, head.y, 28, 0, Math.PI * 2);
-      context.fill();
-      const zap = stage.zaps.find((entry) => entry.eelId === eel.id);
-      zap?.tiles.forEach((tile, index) => drawBolt(context, head.x, head.y, (tile.x + 0.5) * T, (tile.y + 0.5) * T, eel.id * 10 + index, time));
-      drawSparks(context, head.x, head.y, time, "#ffffff", 4, 14);
-    }
+    const ring = 14 + Math.sin(time * 9) * 2, zapping = eel.state === "zap", queen = eel.type === "queen";
+    if (eel.state === "rise") glow(context, eel.x, eel.y - 14, 34, colors.light, 0.2 + Math.min(1, eel.stateTime / rules.rise) * 0.4);
+    if (zapping) glow(context, eel.x, eel.y - 18, 44, colors.light, 0.55);
+    const head = drawEelHead(context, eel.x, eel.y + 6, eel, time, rise, { mouthOpen: zapping });
+    waterRing(context, eel.x, eel.y + 8, ring, 0.95, "#e8fcff"); waterRing(context, eel.x, eel.y + 9, ring + 5, 0.5);
+    for (let i = 0; i < 5; i += 1) { const p = (time * 2.2 + i * 0.21) % 1, a = i * 1.26; px(context, "#e8fcff", eel.x + Math.cos(a) * (10 + p * 9), eel.y + 6 + Math.sin(a) * 4 - Math.sin(p * Math.PI) * 9, 2, 2); }
+    if (eel.state === "rise") sparks(context, head.x, head.y - 4, time, { amount: queen ? 8 : 6, radius: 22, color: colors.spot[3] });
+    if (zapping) sparks(context, head.x, head.y - 4, time, { amount: 5, radius: 20, color: "#ffffff" });
     // Vida da rainha.
     if (eel.maxHp > 1) {
       for (let i = 0; i < eel.maxHp; i += 1) {
-        px(context, OUT, head.x - 9 + i * 10, head.y - 30, 8, 5);
-        px(context, i < eel.hp ? "#ff4fa3" : "#2b2f3a", head.x - 8 + i * 10, head.y - 29, 6, 3);
+        px(context, OUT, head.x - 11 + i * 11, head.y - 40, 10, 6);
+        px(context, i < eel.hp ? "#ff4fa3" : "#2b2f3a", head.x - 10 + i * 11, head.y - 39, 8, 4); if (i < eel.hp) px(context, "#ffb0d8", head.x - 10 + i * 11, head.y - 39, 8, 1);
       }
     }
-  }
 }
 
 /** Brilho dos lampiões, gotas pingando das vigas, névoa e vinheta. */
@@ -655,95 +370,32 @@ export function drawPierAmbience(context, width, height, time, { reducedMotion =
 
 // ------------------------------------------------------------------ Seu Tobias, o pescador
 
-const mirror = (rows) => rows.map((half) => half + [...half.slice(0, -1)].reverse().join(""));
-const FISHER_ROWS = mirror([
-  "....kkkk",
-  "...kYYYY",
-  "..kYYYhY",
-  "..kYYYYY",
-  "kkyyyyyy",
-  ".kySSSSS",
-  "..ksesss",
-  "..kssssS",
-  "..kbsbbb",
-  "..kbbbbb",
-  ".kcbbbbb",
-  "kcCkbbbb",
-  "kcCcckbb",
-  "kcCccccc",
-  ".kcccccc",
-  ".kmmmmGm",
-  "..kddddd",
-  "...kddkk",
-  "...kDDk.",
-  "...kkkk.",
-]);
-const FISHER_COLORS = {
-  k: OUT, Y: "#ffd24d", y: "#c99a22", h: "#fff2a8", S: "#c98a62", s: "#f1b98a", e: OUT,
-  b: "#eef2f4", c: "#2f6b5a", C: "#4f9a7f", m: "#6b4527", G: "#ffd24d", d: "#2b4f8a", D: "#1b2233",
-};
-/** Rosto do pescador em pixel art, para o retrato da caixa de diálogo. */
-export const FISHER_FACE = Object.freeze({ rows: FISHER_ROWS.slice(0, 12), colors: FISHER_COLORS });
-
-let fisherSprite = null;
-function fisherCanvas() {
-  if (fisherSprite) return fisherSprite;
-  const scale = 2;
-  const { canvas, context } = makeCanvas(FISHER_ROWS[0].length * scale, FISHER_ROWS.length * scale);
-  FISHER_ROWS.forEach((row, y) => [...row].forEach((cell, x) => {
-    if (FISHER_COLORS[cell]) px(context, FISHER_COLORS[cell], x * scale, y * scale, scale, scale);
-  }));
-  fisherSprite = canvas;
-  return canvas;
-}
+/** Rosto do pescador, para o retrato da caixa de diálogo. */
+export const FISHER_FACE = faceOf("fisher");
+const FISH_BUCKET = prop("fish-bucket", 26, 28, (s) => {
+  for (const [x, ramp, tilt] of [[9, R.steel, -2], [15, R.copper, 1]]) { s.limb(x, 14, 3, x + tilt, 6, 2.4, ramp); s.poly([[x + tilt - 4, 1], [x + tilt + 4, 1], [x + tilt, 6]], ramp, 0.6); }
+  s.drum(13, 9, 9, 17, R.steel, { topRamp: R.water, topLight: 0.45, bulge: 1 });
+  s.rect(4, 19, 18, 1, R.steel[1]);
+});
 
 /**
  * Seu Tobias com os pés em (x, y), segurando a vara (linha caindo para o mar) e com o
  * balde de peixes ao lado. `attention` mostra o "!" de missão; `happy` mostra um coração.
  */
 export function drawFisher(context, x, y, time, { talking = false, attention = false, happy = false } = {}) {
-  const sprite = fisherCanvas();
-  const bob = Math.floor(time * 1.4) % 2;
-  const left = Math.round(x - sprite.width / 2), top = Math.round(y - sprite.height - bob);
-  pixelEllipse(context, x, y, 13, 3, "rgba(10,14,40,.45)");
-  // Balde com peixes à esquerda.
-  const bx = left - 14, by = y - 14;
-  px(context, OUT, bx, by, 14, 14);
-  px(context, "#5f7f96", bx + 1, by + 2, 12, 11);
-  px(context, "#8fb0c4", bx + 2, by + 2, 3, 10);
-  px(context, "#24323e", bx + 1, by + 1, 12, 3);
-  px(context, "#c9d3db", bx + 3, by - 3, 3, 5);
-  px(context, "#9fb4c4", bx + 8, by - 2, 3, 4);
-  px(context, OUT, bx + 2, by - 4, 5, 1);
+  castShadow(context, x - 26, y, 11, 3);
+  FISH_BUCKET.draw(context, x - 26, y + 2);
+  const { cx, top } = drawNpc(context, "fisher", x, y, time, { talking });
   // Vara na mão direita, subindo para a direita, com a linha e a boia no mar.
-  const rodSway = Math.sin(time * 1.3) * 1.5;
-  const handX = left + sprite.width - 6, handY = top + 26;
-  const tipX = handX + 22, tipY = handY - 26 + rodSway;
-  context.strokeStyle = OUT;
-  context.lineWidth = 3;
-  context.beginPath(); context.moveTo(handX, handY); context.lineTo(tipX, tipY); context.stroke();
-  context.strokeStyle = "#a8743f";
-  context.lineWidth = 1;
-  context.beginPath(); context.moveTo(handX, handY); context.lineTo(tipX, tipY); context.stroke();
-  context.strokeStyle = "rgba(232,241,255,.75)";
-  context.beginPath(); context.moveTo(tipX, tipY); context.lineTo(tipX + 3, tipY - 6 + rodSway); context.stroke();
-  px(context, "#ff4d6d", tipX + 2, tipY - 9 + rodSway, 3, 3);
-  context.drawImage(sprite, left, top);
-  // Mão segurando a vara.
-  px(context, OUT, handX - 3, handY - 3, 6, 6);
-  px(context, "#f1b98a", handX - 2, handY - 2, 4, 4);
-  if (talking && Math.floor(time * 8) % 2) px(context, "#5a1030", left + 13, top + 18, 4, 2);
-  if (attention) {
-    // Balão com "!" pulando, como nas missões de RPG.
-    const hop = Math.round(Math.abs(Math.sin(time * 4)) * 3);
-    const cx = x, cy = top - 12 - hop;
-    px(context, OUT, cx - 7, cy - 9, 14, 16);
-    px(context, "#ffe14d", cx - 6, cy - 8, 12, 14);
-    px(context, OUT, cx - 1, cy - 6, 2, 7);
-    px(context, OUT, cx - 1, cy + 3, 2, 2);
-    px(context, OUT, cx - 2, cy + 7, 4, 2);
-  } else if (happy) {
-    const cy = top - 10 - Math.round(Math.abs(Math.sin(time * 2)) * 2);
-    for (const [hx, hy, w] of [[-5, 0, 4], [1, 0, 4], [-6, 2, 12], [-5, 4, 10], [-3, 6, 6], [-1, 8, 2]]) px(context, "#ff6b8b", x + hx, cy + hy, w, 2);
+  const handX = cx + 12, handY = Math.round(y - 15), tipX = handX + 25, tipY = Math.round(handY - 30 + Math.sin(time * 1.3) * 1.5);
+  const steps = 30;
+  for (let i = -5; i <= steps; i += 1) {
+    const p = i / steps, rx = Math.round(handX + (tipX - handX) * p), ry = Math.round(handY + (tipY - handY) * p - Math.sin(Math.max(0, p) * Math.PI) * 3);
+    px(context, OUT, rx - 1, ry - 1, 3, 3);
+    px(context, i < 3 ? "#5e2e28" : i % 7 === 0 ? "#ffd35a" : "#ad673a", rx, ry, i < 12 ? 2 : 1, i < 12 ? 2 : 1);
   }
+  for (let i = 0; i < 10; i += 1) px(context, "rgba(232,241,255,.8)", tipX + 1 + i * 0.3, tipY + i, 1, 1);
+  px(context, OUT, tipX + 2, tipY + 9, 5, 6); px(context, "#ffffff", tipX + 3, tipY + 13, 3, 1); px(context, "#e34c48", tipX + 3, tipY + 10, 3, 3); px(context, "#ff8264", tipX + 3, tipY + 10, 1, 2);
+  if (attention) questMark(context, x, top - 10, time);
+  else if (happy) drawHeart(context, x, top - 6 - Math.round(Math.abs(Math.sin(time * 2)) * 2));
 }

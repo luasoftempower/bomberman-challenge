@@ -1,23 +1,25 @@
 // Moradores do Parque de Ampéria e o Guarda Bento (missão secundária "Peixes Faiscantes").
 // Mesma escala dos outros personagens da cidade: "pixels" de 2 px, luz de cima à esquerda e
 // contorno escuro. Cada morador é montado com uma cabeça, um corpo e uma paleta.
-const OUT = "#0d0b1e";
+import { disc, ripple, sparks } from "./fx.js";
+import { INK, R, castShadow, sculpt } from "./sculpt.js";
+import { LOOKS, drawNpc, faceOf, prop, questMark } from "./people.js";
+
+const OUT = "#14081a";
 
 const px = (context, color, x, y, width, height) => {
   context.fillStyle = color;
   context.fillRect(Math.round(x), Math.round(y), Math.round(width), Math.round(height));
 };
-/** Elipse cheia em faixas de 2 px. */
+/** Elipse cheia, com a borda em degraus de 1 px. */
 export function pixelEllipse(context, cx, cy, rx, ry, color) {
   if (rx <= 0 || ry <= 0) return;
   context.fillStyle = color;
-  for (let dy = -ry; dy < ry; dy += 2) {
-    const mid = dy + 1;
-    const half = rx * Math.sqrt(Math.max(0, 1 - (mid * mid) / (ry * ry)));
-    if (half >= 0.5) context.fillRect(Math.round(cx - half), Math.round(cy + dy), Math.max(1, Math.round(half * 2)), 2);
+  for (let dy = -Math.ceil(ry); dy < ry; dy += 1) {
+    const mid = dy + 0.5, half = rx * Math.sqrt(Math.max(0, 1 - (mid * mid) / (ry * ry)));
+    if (half >= 0.5) context.fillRect(Math.round(cx - half), Math.round(cy + dy), Math.max(1, Math.round(half * 2)), 1);
   }
 }
-const mirror = (rows) => rows.map((half) => half + [...half.slice(0, -1)].reverse().join(""));
 
 const spriteCache = new Map();
 /** Desenho em texto → canvas, feito uma vez só. */
@@ -35,61 +37,18 @@ export function textSprite(key, rows, colors, scale = 2) {
   return spriteCache.get(key);
 }
 
-// ------------------------------------------------------------------ peças (metade esquerda; a última coluna é o meio)
-// H/h = cabelo, s/S = pele, e = olho, c = bochecha, m = boca, A/a = roupa de cima, B/b = roupa de baixo, F = sapato.
-const FACE = ["..khssss", "..ksesss", "..ksesss", "..kcssSS", "..kkssmm", "...kksss"];
-const HEADS = {
-  guard: [
-    "...kkkkk", "..kAAaaa", ".kAAaaay", ".kAAAAyy", ".kbbbbby", ".kkkkkkk",
-    "..khssss", "..ksesss", "..ksesss", "..kcssSS", "..kHHHHH", "...ksssm", "....ksss",
-  ],
-  short: ["...kkkkk", "..kHhhHH", ".kHhHHHH", ".kHHHHHH", ".kHHsHHs", ".kHsssss", ...FACE.slice(1), "....ksss"],
-  bald: [".......k", "....kkks", "...ksssL", "..ksssLL", "..ksssss", ".kHsssss", ".kHssHHs", ".kHsesss", "..kcssSS", "..kHHHHH", "..kHHHmm", "...kHHHH", "....kHHH"],
-  helmet: ["...kkkkk", "..kYyYYY", ".kYyYkkk", ".kYyYkww", "kYYYYkkk", "kkkkkkkk", ...FACE, "....ksss"],
-  long: ["...kkkkk", "..kHhhHH", ".kHhHHHH", ".kHHHHHs", ".kHHHsss", ".kHHssss", ".kHsesss", ".kHsesss", ".kHcssSS", ".kHkssmm", ".kHHksss", ".kHHkkss", ".kHk.kss"],
-  band: ["...kkkkk", "..kHhhHH", ".kHhHHHH", ".kaaaaaa", ".kAAAAAA", ".kHsssss", ...FACE.slice(1), "....ksss"],
-  beret: ["......kk", "..kkkkkA", ".kAAaaaa", "kAAAAAAA", "kAAAAAAA", ".kkHHHHH", ".kHHssss", ".kHsesss", ".kHsesss", ".kHcssSS", "..kHssmm", "...kHsss", "....ksss"],
-  paper: ["...kkkkk", "...kWWWW", "...kWaWa", "..kWWaWa", "..kAAAAA", ".kHHHHHH", ".kHHssss", ".kHsesss", ".kHsesss", ".kHcssSS", "..kkssmm", "...kksss", "....ksss"],
-  // Chapéu de aba larga, óculos escuros (à noite!) e cachecol até o nariz.
-  fedora: ["....kkkk", "...khhhH", "..khHHHH", "..khHHHH", "..kaaaaa", "kkkkkkkk", "khhHHHHH", ".kkkkkkk", "..kwwwkw", "..kkwkkk", "..ksssss", "..kaaAAA", "..kAAAAA"],
-};
-const BODIES = {
-  guard: ["..kaakWW", ".kaAAAkk", "kaAyyAAk", "kAAyyAAk", "kAAkAAAk", "kAAkAAAy", "kAAkkkkk", "kAkkbyyb", "ksskBBBB", ".kkkBBBB", "...kBBBk", "...kBBkk", "..kkkkk.", "..kFFFk."],
-  shirt: ["...kaakk", "..kaAAAA", ".kaAAAAA", ".kAAAAAA", ".kAkAAAA", ".kAkAAAA", ".kskAAAA", ".kskAAAA", "..kkBBBB", "...kBBBB", "...kBBBk", "...kBBkk", "..kkkkk.", "..kFFFk."],
-  vest: ["...kaakk", "..kaAAAA", ".kBAAyAA", ".kBAAyAA", ".kBkAyAA", ".kBkWWWW", ".kskAyAA", ".kskAyAA", "..kktttt", "...kBBBB", "...kBBBk", "...kBBkk", "..kkkkk.", "..kFFFk."],
-  dress: ["...kaakk", "..kaAAAA", ".kaAAAAA", ".kAkAAAA", ".kAkBBBB", ".kskAAAA", ".kskAaAA", "..kAAAAA", "..kAaAAA", ".kAAAAAA", ".kAAaAAA", ".kkkkkkk", "...kssk.", "...kFFk."],
-  apron: ["...kaakk", "..kaAAAA", ".kaAAWWW", ".kAkWWWW", ".kAkWWWW", ".kskWaWW", ".kskWWWW", "..kkWWWW", "...kWWWW", "...kBBBB", "...kBBBk", "...kBBkk", "..kkkkk.", "..kFFFk."],
-  // Sobretudo com a gola levantada, botões dourados e cinto.
-  coat: ["..kkaAAA", ".kbbkAAB", "kbBBBkkB", "kbBkBBBy", "kbBkBBBB", "kBBkBBBy", "kBBkttty", "kBBkBBBB", "ksskBBBy", ".kkkBBBB", "..kbBBBB", "..kBBBkk", "..kkkkk.", "..kFFFk."],
-};
-const SKIN = { light: { s: "#f3c49c", S: "#d79a72", L: "#ffe0c0", c: "#f59a92" }, tan: { s: "#d99a68", S: "#b5734a", L: "#f0bb8c", c: "#d9705c" }, dark: { s: "#8a5638", S: "#69402a", L: "#a86f4a", c: "#a84e46" } };
-const BASE = { k: OUT, e: OUT, m: "#a83c50", W: "#fff4e2", y: "#ffe14d" };
-
-const PEOPLE = {
-  guard: { head: "guard", body: "guard", colors: { ...BASE, ...SKIN.tan, m: "#7a3040", H: "#3a2a30", h: "#5a4048", A: "#2a5aa8", a: "#5c94e0", B: "#1f3568", b: "#16244a", F: "#22253a" } },
-  kid: { head: "long", body: "dress", short: true, colors: { ...BASE, ...SKIN.dark, H: "#3a2430", h: "#6a4452", A: "#f0b52e", a: "#ffe07a", B: "#e07a3a", F: "#e04a50" } },
-  elder: { head: "bald", body: "shirt", colors: { ...BASE, ...SKIN.light, H: "#d2dbe9", h: "#f8fbff", A: "#4aa954", a: "#73c966", B: "#8a6a4a", F: "#4a2c26" } },
-  icecream: { head: "paper", body: "apron", colors: { ...BASE, ...SKIN.tan, H: "#7a3040", h: "#a84e5c", A: "#e0588c", a: "#ff9ec4", B: "#3d5aa8", F: "#2f3750" } },
-  jogger: { head: "band", body: "shirt", colors: { ...BASE, ...SKIN.dark, H: "#2e2235", h: "#4a3540", A: "#25c4ea", a: "#7cf0ff", B: "#962c88", F: "#ffe073" } },
-  painter: { head: "beret", body: "shirt", colors: { ...BASE, ...SKIN.light, H: "#b5521f", h: "#e57a30", A: "#a82a3c", a: "#e04a50", B: "#2f3750", F: "#4a2c26" } },
-  student: { head: "short", body: "shirt", colors: { ...BASE, ...SKIN.tan, H: "#27405a", h: "#3f6a8a", A: "#7a5ad0", a: "#a98cf0", B: "#2a3f7a", F: "#e4eaf4" } },
-  tourist: { head: "long", body: "dress", colors: { ...BASE, ...SKIN.light, H: "#c08a1c", h: "#ffe073", A: "#25a08a", a: "#7de0c0", B: "#fff4e2", F: "#b5521f" } },
-  technician: { head: "helmet", body: "vest", colors: { ...BASE, ...SKIN.tan, H: "#4a2c26", h: "#7a4e3a", Y: "#f0b52e", y: "#ffe073", w: "#c2ecff", A: "#e0662a", a: "#ff9a4e", B: "#2a4a7a", t: "#6e4232", F: "#3a2a2a" } },
-  informant: { head: "fedora", body: "coat", colors: { ...BASE, ...SKIN.tan, H: "#3b3560", h: "#5f5890", w: "#59d8ff", A: "#7e1c3e", a: "#c23a5e", B: "#8a6a48", b: "#b8946a", t: "#4a3224", y: "#ffd75e", F: "#221c30" } },
-};
-export const PEOPLE_IDS = Object.freeze(Object.keys(PEOPLE));
-
-/** Linhas de texto do morador inteiro (também usadas nos testes). */
-export function personRows(id) {
-  const { head, body, short } = PEOPLE[id];
-  const lower = BODIES[body];
-  return mirror([...HEADS[head], ...(short ? [...lower.slice(0, 4), ...lower.slice(7, 9), ...lower.slice(11)] : lower)]);
-}
-/** Rosto do morador para o retrato da caixa de diálogo. */
-export const personFace = (id) => ({ rows: personRows(id).slice(0, 13), colors: PEOPLE[id].colors });
-export const GUARD_FACE = Object.freeze(personFace("guard"));
-export const TECHNICIAN_FACE = Object.freeze(personFace("technician"));
-export const INFORMANT_FACE = Object.freeze(personFace("informant"));
+// ------------------------------------------------------------------ moradores
+export const PEOPLE_IDS = Object.freeze(Object.keys(LOOKS));
+export const personFace = faceOf;
+export const GUARD_FACE = faceOf("guard");
+export const TECHNICIAN_FACE = faceOf("technician");
+export const INFORMANT_FACE = faceOf("informant");
+export const DOORMAN_FACE = faceOf("doorman");
+export const COMMANDER_FACE = faceOf("commander");
+export const NINA_FACE = faceOf("nina");
+export const VENDOR_FACE = faceOf("vendor");
+export const drawPerson = drawNpc;
+export { questMark };
 
 /** Peixinho faiscante, para os ícones da missão. */
 export const FISH_ICON = Object.freeze({
@@ -100,93 +59,41 @@ export const FISH_ICON = Object.freeze({
   colors: { k: OUT, O: "#ff8a3d", L: "#ffd08a", W: "#fff4e2", w: "#e2b48c", e: OUT, y: "#ffe14d" },
 });
 
-function questMark(context, x, top, time) {
-  const cy = top - 12 - Math.round(Math.abs(Math.sin(time * 4)) * 3);
-  px(context, OUT, x - 7, cy - 9, 14, 16);
-  px(context, "#ffe14d", x - 6, cy - 8, 12, 14);
-  px(context, OUT, x - 1, cy - 6, 2, 7);
-  px(context, OUT, x - 1, cy + 3, 2, 2);
-  px(context, OUT, x - 2, cy + 7, 4, 2);
-}
-
-/**
- * Um morador com os pés em (x, y). `scared` treme de susto, `cheer` pula de alegria,
- * `run` (−1, 1) corre para um lado e `talking` mexe a boca.
- */
-export function drawPerson(context, id, x, y, time, { talking = false, scared = false, cheer = false, run = 0, sit = false } = {}) {
-  const image = textSprite(`person-${id}`, personRows(id), PEOPLE[id].colors);
-  const colors = PEOPLE[id].colors;
-  const phase = PEOPLE_IDS.indexOf(id) * 0.7;
-  const hop = cheer ? Math.abs(Math.sin(time * 7 + phase)) * 9 : run ? Math.abs(Math.sin(time * 9)) * 4 : 0;
-  const breathe = hop ? 0 : Math.floor(time * 1.3 + phase) % 2;
-  const shiver = scared && Math.floor(time * 1.1 + phase) % 3 === 0 ? Math.round(Math.sin(time * 40)) : 0;
-  const cut = sit ? 10 : run ? 6 : 0;
-  const cx = Math.round(x) + shiver;
-  const top = Math.round(y - image.height - breathe - hop) + (sit ? 8 : 0);
-  pixelEllipse(context, x, y, sit ? 16 : 13, 3, "rgba(10,14,40,.42)");
-  if (cut) context.drawImage(image, 0, 0, image.width, image.height - cut, cx - image.width / 2, top, image.width, image.height - cut);
-  else context.drawImage(image, cx - image.width / 2, top);
-  if (sit) {
-    // Pernas dobradas para a frente do banco.
-    for (const dx of [-9, 1]) { px(context, OUT, cx + dx - 1, y - 12, 10, 13); px(context, colors.B, cx + dx + 1, y - 11, 6, 8); px(context, colors.F, cx + dx, y - 4, 8, 4); }
-  }
-  if (run) {
-    // Passada: uma perna na frente e a outra atrás.
-    const stride = Math.round(Math.sin(time * 9) * 6), feet = Math.round(y - hop);
-    for (const dx of [stride, -stride]) { px(context, OUT, cx + dx - 4, feet - 8, 8, 8); px(context, colors.B, cx + dx - 2, feet - 8, 4, 4); px(context, colors.F, cx + dx - 3 + (run > 0 ? 1 : -1), feet - 4, 6, 3); }
-  }
-  if (cheer) for (const side of [-1, 1]) { px(context, OUT, cx + side * 14 - 3, top + 14, 6, 14); px(context, colors.s, cx + side * 14 - 1, top + 16, 2, 4); px(context, colors.A, cx + side * 14 - 1, top + 20, 2, 7); }
-  if (talking && Math.floor(time * 8) % 2) px(context, "#5a1030", cx - 2, top + (id === "elder" || id === "guard" ? 22 : 20), 4, 3);
-  return { cx, top };
-}
-
 /** Guarda Bento. `whistle` apita com a mão erguida; `salute` bate continência. */
 export function drawGuard(context, x, y, time, { attention = false, whistle = false, whistleText = "", salute = false, talking = false, cheer = false } = {}) {
-  const { cx, top } = drawPerson(context, "guard", x, y, time, { talking, cheer });
-  const colors = PEOPLE.guard.colors;
+  const { cx, top, headY } = drawPerson(context, "guard", x, y, time, { talking, cheer, raised: cheer ? "both" : whistle ? "left" : salute ? "right" : "" });
   if (whistle) {
-    // Apito na boca e a mão espalmada: "PARADO!".
-    px(context, OUT, cx - 1, top + 22, 9, 6); px(context, "#ffe14d", cx, top + 23, 7, 4); px(context, "#fff6c8", cx + 1, top + 23, 3, 1);
-    px(context, OUT, cx - 21, top + 14, 9, 22); px(context, colors.A, cx - 18, top + 23, 5, 11); px(context, "#ffffff", cx - 19, top + 16, 6, 7);
-    for (let i = 0; i < 3; i += 1) { const r = 6 + ((time * 26 + i * 6) % 18); px(context, "#fff6a8", cx + 8 + r, top + 20 - r * 0.5 + i * 5, 3, 2); }
-    if (whistleText) speech(context, cx, top - 8, whistleText);
-  } else if (salute) {
-    px(context, OUT, cx + 9, top + 13, 10, 7); px(context, "#ffffff", cx + 10, top + 14, 7, 4);
-    px(context, OUT, cx + 14, top + 19, 7, 13); px(context, colors.A, cx + 15, top + 19, 4, 11);
+    // Apito na boca, soltando o som para o lado.
+    WHISTLE.draw(context, cx + 4, headY + 9);
+    for (let i = 0; i < 3; i += 1) { const r = 6 + ((time * 26 + i * 6) % 18); px(context, "#fff6a8", cx + 8 + r, headY + 4 - r * 0.5 + i * 5, 3, 1); px(context, "#ffffff", cx + 9 + r, headY + 5 - r * 0.5 + i * 5, 2, 1); }
+    if (whistleText) speech(context, cx, top - 10, whistleText);
   }
-  if (attention && !whistle) questMark(context, x, top, time);
+  if (attention && !whistle) questMark(context, x, top - 8, time);
 }
+const WHISTLE = prop("whistle", 11, 8, (s) => { s.ball(4, 4, 3, 3, R.gold); s.slab(5, 1, 5, 3, R.gold, { r: 1 }); s.px(4, 4, INK); });
 
 /** Caixa de ferramentas do técnico, aberta no chão. */
-function drawToolbox(context, x, y) {
-  px(context, "rgba(10,14,40,.4)", x - 13, y - 1, 28, 4);
-  px(context, OUT, x - 5, y - 21, 3, 9); px(context, "#bcc6da", x - 4, y - 20, 1, 8); px(context, OUT, x + 2, y - 23, 5, 11); px(context, "#ffe073", x + 3, y - 22, 3, 5);
-  px(context, OUT, x - 13, y - 14, 26, 15); px(context, "#c23240", x - 11, y - 12, 22, 11); px(context, "#ff8a7e", x - 11, y - 12, 22, 2); px(context, "#7e1c2e", x - 11, y - 3, 22, 2);
-  px(context, OUT, x - 3, y - 9, 6, 5); px(context, "#ffe073", x - 2, y - 8, 4, 3);
-}
+const TOOLBOX = prop("toolbox", 34, 30, (s) => {
+  s.limb(12, 14, 1.4, 9, 4, 1.4, R.steel); s.ball(9, 4, 3, 3, R.steel); s.px(9, 3, INK).px(9, 2, INK);
+  s.limb(20, 14, 1.2, 22, 8, 1.2, R.steel); s.limb(22, 7, 2.2, 23, 2, 2, R.gold);
+  s.block(3, 12, 28, 16, R.red, { top: 5, topRamp: R.iron, topLight: 0.35 });
+  s.slab(14, 17, 6, 5, R.gold, { r: 1 }); s.rect(5, 23, 24, 1, R.red[1]);
+});
+const WRENCH = prop("wrench", 14, 22, (s) => { s.limb(7, 19, 2, 7, 8, 1.6, R.steel); s.ball(7, 5, 4.4, 4, R.steel); s.rect(6, 1, 3, 4, "rgba(0,0,0,0)"); for (let y = 0; y < 5; y += 1) for (let x = 6; x < 9; x += 1) s.erase(x, y); s.line(6, 5, 8, 5, INK); });
 
 /** Téo Fusível, o técnico da usina. `calling` acena com os dois braços e grita por socorro. */
 export function drawTechnician(context, x, y, time, { attention = false, calling = false, callText = "", talking = false, cheer = false, scared = false, toolbox = false } = {}) {
-  if (toolbox) drawToolbox(context, x + 28, y + 1);
-  const { cx, top } = drawPerson(context, "technician", x, y, time, { talking, cheer, scared });
-  const colors = PEOPLE.technician.colors;
+  if (toolbox) { castShadow(context, x + 28, y + 1, 16, 3.4); TOOLBOX.draw(context, x + 28, y + 3); }
+  const wave = calling && Math.floor(time * 6) % 2;
+  const { cx, top, headY } = drawPerson(context, "technician", x, y, time, { talking, cheer, scared, raised: cheer || (calling && !wave) ? "both" : calling ? "left" : "" });
   // Lanterna do capacete piscando.
-  if (Math.floor(time * 2) % 5) { px(context, "#ffffff", cx - 2, top + 6, 4, 2); context.globalAlpha = 0.3; pixelEllipse(context, cx, top + 7, 8, 6, "#c2ecff"); context.globalAlpha = 1; }
+  if (Math.floor(time * 2) % 5) { context.globalAlpha = 0.28; pixelEllipse(context, cx, headY - 8, 8, 6, "#c2f6ff"); context.globalAlpha = 1; px(context, "#ffffff", cx - 1, headY - 9, 2, 2); }
   if (calling) {
-    const wave = Math.round(Math.sin(time * 11) * 3);
-    for (const side of [-1, 1]) {
-      const ax = cx + side * 16 + side * wave;
-      px(context, OUT, cx + side * 12 - 4, top + 22, 8, 10); px(context, colors.B, cx + side * 12 - 2, top + 23, 4, 7);
-      px(context, OUT, ax - 4, top + 8, 8, 17); px(context, colors.B, ax - 2, top + 15, 4, 9); px(context, colors.s, ax - 2, top + 10, 4, 5);
-    }
     // Gotas de suor.
-    for (let i = 0; i < 2; i += 1) { const fall = (time * 22 + i * 8) % 14; px(context, "#7cf0ff", cx + (i ? 13 : -15), top + 2 + fall, 2, 4); }
-    if (callText) speech(context, cx, top - 8, callText);
-  } else if (!cheer) {
-    // Chave inglesa na mão.
-    px(context, OUT, cx + 12, top + 30, 5, 14); px(context, "#bcc6da", cx + 13, top + 31, 3, 12); px(context, OUT, cx + 9, top + 25, 11, 7); px(context, "#e4eaf4", cx + 11, top + 27, 7, 3); px(context, OUT, cx + 13, top + 25, 3, 3);
-  }
-  if (attention && !calling) questMark(context, x, top, time);
+    for (let i = 0; i < 2; i += 1) { const fall = (time * 22 + i * 8) % 14; px(context, "#2a8ad0", cx + (i ? 15 : -17), top + 9 + fall, 2, 4); px(context, "#c2f6ff", cx + (i ? 15 : -17), top + 9 + fall, 1, 2); }
+    if (callText) speech(context, cx, top - 10, callText);
+  } else if (!cheer) WRENCH.draw(context, cx + 12, y - 3);
+  if (attention && !calling) questMark(context, x, top - 8, time);
 }
 
 /** Balãozinho de fala com a base em `bottom`. */
@@ -195,11 +102,12 @@ export function speech(context, x, bottom, message, color = "#a82a3c") {
   context.font = "700 9px Silkscreen, monospace";
   context.textBaseline = "middle";
   context.textAlign = "center";
-  const width = Math.ceil(context.measureText(message).width) + 12, top = bottom - 20;
-  px(context, OUT, x - width / 2 - 2, top - 2, width + 4, 20);
-  px(context, "#fff4e2", x - width / 2, top, width, 16);
-  px(context, OUT, x - 4, top + 18, 8, 2);
-  px(context, "#fff4e2", x - 2, top + 16, 4, 4);
+  const width = Math.ceil(context.measureText(message).width) + 14, top = bottom - 20, left = Math.round(x - width / 2);
+  // Balão arredondado: contorno, papel claro com brilho em cima e sombra embaixo, e o biquinho.
+  px(context, OUT, left + 1, top - 2, width - 2, 21); px(context, OUT, left - 1, top, width + 2, 17);
+  px(context, "#fff4e2", left + 1, top - 1, width - 2, 19); px(context, "#fff4e2", left, top + 1, width, 15);
+  px(context, "#ffffff", left + 3, top - 1, width - 6, 1); px(context, "#dcc0b4", left + 2, top + 16, width - 4, 1); px(context, "#ead6bc", left + 1, top + 15, width - 2, 1);
+  for (let i = 0; i < 4; i += 1) { px(context, OUT, x - 5 + i, top + 18 + i, 10 - i * 2, 1); px(context, "#fff4e2", x - 4 + i, top + 17 + i, 8 - i * 2, 1); }
   context.fillStyle = color;
   context.fillText(message, x, top + 8);
   context.restore();
@@ -207,34 +115,48 @@ export function speech(context, x, bottom, message, color = "#a82a3c") {
 
 // ------------------------------------------------------------------ objetos dos moradores
 
+const BALLOON = prop("balloon", 28, 34, (s) => { s.ball(14, 14, 11, 13, R.red); s.poly([[11, 29], [17, 29], [14, 26]], R.red, 0.4); s.limb(8, 8, 1.2, 10, 5, 1, R.red, { out: null, bias: 0.4 }); });
 function drawBalloon(context, x, y, time) {
   const sway = Math.round(Math.sin(time * 1.4) * 3);
-  for (let i = 0; i < 9; i += 1) px(context, "#e4eaf4", x + (sway * i) / 9, y - i * 4, 1, 4);
-  const cy = y - 46;
-  pixelEllipse(context, x + sway, cy, 11, 13, OUT); pixelEllipse(context, x + sway, cy, 9, 11, "#e04a50");
-  pixelEllipse(context, x + sway - 3, cy - 4, 4, 4, "#ff8a7e"); px(context, "#ffffff", x + sway - 5, cy - 7, 3, 3);
-  px(context, OUT, x + sway - 2, cy + 12, 4, 3);
+  for (let i = 0; i < 30; i += 1) px(context, "#e4eaf4", x + (sway * i) / 30, y - i, 1, 1);
+  BALLOON.draw(context, x + sway, y - 27);
 }
+const ICE_CART = prop("ice-cart", 76, 98, (s) => {
+  // Guarda-sol listrado em gomos, caixa rosa arredondada e uma casquinha de placa.
+  s.limb(46, 26, 1.6, 46, 66, 1.6, R.steel);
+  for (let i = -3; i <= 3; i += 1) {
+    const a = 46 + i * 8;
+    s.shape(a - 5, 8, a + 5, 30, (x, y) => { const d = (x - 46) / 29; const edge = 27 + Math.sin((x - 46) * 0.78) * 1.6; return x >= a - 4 && x < a + 4 && Math.abs(d) < 1 && y > 27 - 19 * Math.sqrt(1 - d * d) && y < edge; },
+      (x, y) => 0.92 - (x - 17) / 74 - (y - 8) / 60, i % 2 ? R.pink : R.cream, { out: null });
+  }
+  s.ball(46, 7, 2.6, 2.6, R.gold, { out: null });
+  s.outline();
+  s.block(12, 60, 52, 28, R.pink, { top: 8, r: 5, topRamp: R.cream, topLight: 0.8 });
+  s.slab(18, 71, 40, 11, R.cream, { r: 3, light: 0.72 });
+  for (const [x, ramp] of [[26, R.teal], [38, R.gold], [50, R.pink]]) { s.poly([[x - 2.6, 76], [x + 2.6, 76], [x, 82]], R.wood, 0.7, { out: null }); s.ball(x, 74.5, 3.2, 3, ramp, { out: null }); }
+  for (const x of [22, 54]) { s.ball(x, 90, 7, 7, R.iron); s.ball(x, 90, 3.6, 3.6, R.steel, { out: null }); }
+});
 function drawIceCart(context, x, y, time) {
-  // Guarda-sol listrado, caixa rosa e uma casquinha de placa.
-  pixelEllipse(context, x, y, 27, 4, "rgba(10,14,40,.42)");
-  px(context, OUT, x + 6, y - 74, 4, 46); px(context, "#d2dbe9", x + 7, y - 74, 2, 46);
-  for (let i = 0; i < 6; i += 1) { const w = 16 + i * 8; px(context, OUT, x + 8 - w / 2 - 2, y - 84 + i * 3, w + 4, 4); }
-  for (let i = 0; i < 6; i += 1) { const w = 16 + i * 8; for (let s = 0; s < w; s += 8) px(context, Math.floor((s - w / 2) / 8) % 2 ? "#ff86d6" : "#fff4e2", x + 8 - w / 2 + s, y - 83 + i * 3, Math.min(8, w - s), 3); }
-  px(context, OUT, x - 24, y - 34, 50, 28); px(context, "#e0588c", x - 22, y - 32, 46, 24); px(context, "#ff9ec4", x - 22, y - 32, 46, 4); px(context, "#a83c6c", x - 22, y - 12, 46, 4);
-  px(context, "#fff4e2", x - 17, y - 26, 36, 11);
-  for (const [dx, color] of [[-12, "#7de0c0"], [-1, "#ffe07a"], [10, "#ff9ec4"]]) { px(context, "#c98a4a", x + dx, y - 20, 4, 4); px(context, color, x + dx - 1, y - 24, 6, 4); }
-  for (const dx of [-14, 16]) { pixelEllipse(context, x + dx, y - 4, 7, 7, OUT); pixelEllipse(context, x + dx, y - 4, 4, 4, "#8f9bb6"); px(context, "#fff", x + dx - 1, y - 5, 2, 2); }
-  if (Math.floor(time * 2) % 4 === 0) px(context, "#ffffff", x - 18, y - 31, 6, 1);
+  castShadow(context, x, y, 30, 4.4);
+  ICE_CART.draw(context, x, y + 2);
+  if (Math.floor(time * 2) % 4 === 0) px(context, "#ffffff", x - 18, y - 33, 6, 1);
 }
-function drawEasel(context, x, y) {
-  px(context, "rgba(10,14,40,.35)", x - 14, y - 1, 32, 4);
-  for (const dx of [-13, 11]) { px(context, OUT, x + dx, y - 36, 5, 37); px(context, "#b88152", x + dx + 1, y - 36, 3, 36); }
-  px(context, OUT, x - 17, y - 48, 36, 29); px(context, "#fff4e2", x - 15, y - 46, 32, 25);
-  px(context, "#8fd4ff", x - 13, y - 44, 28, 10); px(context, "#2f88d6", x - 13, y - 34, 28, 11);
-  px(context, "#ff8a3d", x - 6, y - 38, 10, 5); px(context, "#ff8a3d", x - 9, y - 40, 3, 8); px(context, "#ffe14d", x + 6, y - 42, 3, 5); px(context, "#ffe14d", x + 4, y - 39, 3, 5);
-  px(context, OUT, x - 17, y - 20, 36, 4); px(context, "#d8a876", x - 15, y - 19, 32, 2);
-}
+const EASEL = prop("easel", 44, 58, (s) => {
+  s.limb(12, 20, 1.6, 7, 54, 1.6, R.wood); s.limb(32, 20, 1.6, 37, 54, 1.6, R.wood); s.limb(22, 4, 1.6, 22, 20, 1.6, R.wood);
+  s.slab(4, 8, 36, 30, R.cream, { r: 1, light: 0.76 });
+  s.shape(7, 11, 37, 35, () => true, (x, y) => (y < 22 ? 0.75 - (y - 11) / 40 : 0.5 - (y - 22) / 40), R.water, { out: null, grain: 0.16 });
+  s.foliage(12, 31, 7, 5, R.leaf, { seed: 2, clump: 3, out: null }); s.ball(24, 24, 5, 3, R.copper, { out: null }); s.poly([[18, 24], [15, 21], [15, 27]], R.copper, 0.6, { out: null });
+  s.slab(3, 38, 38, 4, R.wood, { r: 1 });
+});
+function drawEasel(context, x, y) { castShadow(context, x, y, 18, 3.4); EASEL.draw(context, x, y + 3); }
+const PAPER = prop("newspaper", 32, 22, (s) => {
+  s.poly([[2, 3], [16, 5], [16, 20], [2, 18]], R.cream, (x) => 0.95 - (16 - x) / 60); s.poly([[16, 5], [30, 3], [30, 18], [16, 20]], R.cream, (x) => 0.62 + (x - 16) / 70);
+  for (let i = 0; i < 4; i += 1) { s.line(5, 7 + i * 3, 13, 8 + i * 3, "#8c7c8c"); s.line(19, 8 + i * 3, 27, 7 + i * 3, "#74667c"); }
+  s.rect(4, 5, 8, 2, "#8c2038");
+});
+const BOOK = prop("book", 22, 16, (s) => { s.slab(2, 3, 18, 11, R.pink, { r: 1 }); s.slab(4, 1, 7, 11, R.cream, { r: 1, light: 0.9 }); s.slab(11, 1, 7, 11, R.cream, { r: 1, light: 0.75 }); for (let i = 0; i < 3; i += 1) { s.rect(6, 4 + i * 2, 4, 1, "#a08c98"); s.rect(12, 4 + i * 2, 4, 1, "#a08c98"); } });
+const CAMERA = prop("camera", 20, 15, (s) => { s.slab(2, 4, 16, 9, R.iron, { r: 2 }); s.slab(5, 1, 6, 4, R.steel, { r: 1 }); s.ball(10, 8, 4, 4, R.steel); s.ball(10, 8, 2.6, 2.6, R.cyan, { out: null }); s.px(9, 7, "#fff"); });
+const BRUSH = prop("brush", 16, 8, (s) => { s.limb(5, 4, 1, 14, 3, 1, R.wood); s.ball(3, 4, 2.4, 1.8, R.gold); });
 
 /** Morador com o objeto dele (balão, carrinho, cavalete…), com os pés em (x, y). */
 export function drawVillager(context, id, x, y, time, options = {}) {
@@ -242,14 +164,10 @@ export function drawVillager(context, id, x, y, time, options = {}) {
   drawPerson(context, id, x, y, time, { ...options, sit: id === "elder" && !options.cheer });
   if (id === "kid") drawBalloon(context, x + 15, y - 20, time);
   if (id === "icecream") drawIceCart(context, x + 38, y + 2, time);
-  if (id === "painter") { px(context, OUT, x - 20, y - 25, 9, 3); px(context, "#ffe14d", x - 22, y - 25, 3, 3); }
-  if (id === "elder" && !options.cheer) {
-    // Jornal aberto: "KRANT".
-    px(context, OUT, x - 14, y - 27, 28, 17); px(context, "#fff4e2", x - 12, y - 25, 12, 13); px(context, "#e2d6c2", x, y - 25, 12, 13);
-    for (let i = 0; i < 4; i += 1) { px(context, "#8f8a9a", x - 10, y - 23 + i * 3, 8, 1); px(context, "#8f8a9a", x + 2, y - 23 + i * 3, 8, 1); }
-  }
-  if (id === "student") { px(context, OUT, x - 9, y - 26, 18, 12); px(context, "#ff86d6", x - 7, y - 24, 14, 8); px(context, "#fff4e2", x - 5, y - 22, 10, 2); }
-  if (id === "tourist") { px(context, OUT, x - 8, y - 27, 16, 11); px(context, "#66728f", x - 6, y - 25, 12, 7); pixelEllipse(context, x, y - 21, 3, 3, "#7cf0ff"); if (Math.floor(time) % 7 === 0 && time % 1 < 0.12) pixelEllipse(context, x, y - 21, 13, 13, "rgba(255,255,255,.7)"); }
+  if (id === "painter") BRUSH.draw(context, x - 17, y - 15);
+  if (id === "elder" && !options.cheer) PAPER.draw(context, x, y - 8);
+  if (id === "student") BOOK.draw(context, x, y - 13);
+  if (id === "tourist") { CAMERA.draw(context, x, y - 14); if (Math.floor(time) % 7 === 0 && time % 1 < 0.12) pixelEllipse(context, x, y - 21, 13, 13, "rgba(255,255,255,.7)"); }
 }
 
 // ------------------------------------------------------------------ lago da cidade
@@ -258,42 +176,55 @@ export function drawVillager(context, id, x, y, time, options = {}) {
  * O lago do parque visto da cidade, num canvas de 320×230 com o centro em (160, 130).
  * Enquanto a missão não é feita, ele fica interditado e os peixes pulam soltando faíscas.
  */
+const FISH_RAMPS = [R.copper, R.cyan, R.gold, R.pink];
+/** Peixe do lago visto de cima. */
+const koi = (kind, wag) => sculpt(`koi:${kind}:${wag}`, 30, 18, (s) => {
+  const ramp = FISH_RAMPS[kind]; s.poly([[8, 9], [1, 4 + wag * 2], [3, 9 + wag], [1, 14 + wag * 2]], ramp, 0.5); s.poly([[16, 5], [12, 1], [20, 4]], ramp, 0.7); s.poly([[16, 13], [12, 17], [20, 14]], ramp, 0.4);
+  s.ball(17, 9, 10, 5, ramp); s.ball(15, 8, 4, 2.4, R.cream, { out: null, shine: false }); s.ball(23, 9, 2, 2, R.cream, { out: null, shine: false }); s.px(24, 6, INK).px(24, 12, INK);
+});
+/** Peixe faiscante de lado, no meio do salto. */
+const jumper = (kind) => sculpt(`jumper:${kind}`, 46, 34, (s) => {
+  const ramp = FISH_RAMPS[kind]; s.poly([[13, 17], [1, 6], [5, 17], [1, 28]], ramp, (x, y) => 0.8 - y / 60); s.poly([[16, 10], [22, 2], [31, 9]], ramp, 0.66); s.poly([[21, 24], [18, 32], [29, 26]], ramp, 0.4);
+  s.ball(25, 17, 16, 10, ramp); s.ball(25, 22, 11, 4.4, R.cream, { out: null, shine: false }); for (const [x, y] of [[17, 13], [21, 16], [16, 18], [24, 12]]) s.path([[x, y], [x + 2, y + 2], [x, y + 4]], ramp[1]);
+  s.ball(35, 14, 4, 4, R.white, { shine: false, bias: 0.3 }); s.rect(36, 13, 2, 3, INK); s.path([[37, 21], [39, 20], [40, 18]], INK);
+});
+const CONE = () => sculpt("pond-cone", 24, 30, (s) => { s.slab(2, 23, 20, 6, R.copper, { r: 2, light: 0.52 }); s.shape(3, 1, 21, 25, (x, y) => Math.abs(x - 12) < 1.6 + (y - 1) * 0.29 && y > 1, (x, y) => 0.86 - (x - 6) / 18, R.copper); s.shape(3, 9, 21, 16, (x, y) => Math.abs(x - 12) < 0.8 + (y - 1) * 0.29 && y > 9.5 && y < 15.5, (x) => 0.95 - (x - 6) / 22, R.white, { out: null }); });
+export const cone = CONE;
+
 export function drawCityPond(context, time, { calm = false } = {}) {
   const cx = 160, cy = 130, rx = 128, ry = 77;
-  const colors = ["#ff8a3d", "#7cf0ff", "#ffe07a", "#ff86d6"];
   for (let i = 0; i < 4; i += 1) {
-    const a = time * (0.25 + i * 0.06) * (i % 2 ? -1 : 1) + i * 1.7, r = 0.35 + (i % 3) * 0.17;
-    const x = cx + Math.cos(a) * rx * r, y = cy + Math.sin(a) * ry * r, side = -Math.sin(a) * (i % 2 ? -1 : 1) > 0 ? 1 : -1;
-    context.globalAlpha = 0.55;
-    pixelEllipse(context, x, y, 8, 4, colors[i]); px(context, colors[i], x - side * 11 - 2, y - 4, 4, 7);
-    context.globalAlpha = 1;
-    if (!calm && Math.floor(time * 6 + i) % 5 === 0) px(context, "#fff6a8", x - 6 + (i * 5) % 12, y - 5, 2, 4);
+    const turn = i % 2 ? -1 : 1, a = time * (0.25 + i * 0.06) * turn + i * 1.7, r = 0.35 + (i % 3) * 0.17;
+    const x = cx + Math.cos(a) * rx * r, y = cy + Math.sin(a) * ry * r, flip = -Math.sin(a) * turn < 0;
+    context.globalAlpha = 0.72; koi(i, Math.round(Math.sin(time * 6 + i))).draw(context, x - 15, y - 9, { flip }); context.globalAlpha = 1;
+    if (!calm && Math.floor(time * 6 + i) % 5 === 0) sparks(context, x, y, time + i, { amount: 2, radius: 10 });
   }
   if (calm) return;
   // Saltos: cada peixe tem seu lugar e seu ritmo.
   for (const [i, sx, sy, dir] of [[0, 88, 118, 1], [1, 226, 140, -1], [2, 130, 172, 1]]) {
     const p = ((time + i * 1.25) % 3.4) / 0.9;
     if (p > 1.25) continue;
-    if (p > 1) { pixelEllipse(context, sx + dir * 62, sy + 2, 6 + (p - 1) * 50, 2 + (p - 1) * 16, "rgba(194,236,255,.6)"); continue; }
+    if (p > 1) { ripple(context, sx + dir * 62, sy + 2, 8 + (p - 1) * 60, 0.8); ripple(context, sx + dir * 62, sy + 2, 3 + (p - 1) * 34, 0.8); continue; }
     const x = sx + dir * 62 * p, y = sy - Math.sin(p * Math.PI) * 50;
-    pixelEllipse(context, x, sy + 2, 9, 3, "rgba(8,20,60,.35)");
+    pixelEllipse(context, x, sy + 2, 11, 4, "rgba(10,10,50,.35)");
+    if (p < 0.3) for (let k = 0; k < 6; k += 1) disc(context, sx + (k - 2.5) * 5, sy - Math.sin(Math.min(1, p / 0.3) * Math.PI) * (8 + (k % 3) * 6), 2, k % 2 ? R.water[5] : R.water[4]);
     context.save();
     context.translate(Math.round(x), Math.round(y));
     context.rotate(dir * (p - 0.5) * 1.5);
     context.scale(dir, 1);
-    const fish = textSprite("fish-icon", FISH_ICON.rows, FISH_ICON.colors);
-    context.drawImage(fish, -15, -10);
+    jumper(i).draw(context, -24, -17);
     context.restore();
-    for (let s = 0; s < 5; s += 1) { const a = s * 1.3 + Math.floor(time * 14); px(context, s % 2 ? "#ffffff" : "#ffe14d", x + Math.cos(a) * 18, y + Math.sin(a) * 13, 2, 5); }
+    sparks(context, x, y, time * 1.6 + i, { amount: 5, radius: 24 });
   }
-  // Fita de interdição em volta da margem, presa em cones.
+  // Fita de interdição em volta da margem, presa em cones. Os de trás primeiro.
   const posts = Array.from({ length: 12 }, (_, i) => { const a = (i / 12) * Math.PI * 2 + 0.26; return [cx + Math.cos(a) * (rx + 9), cy + Math.sin(a) * (ry + 7)]; });
   posts.forEach(([x, y], i) => {
-    const [nx, ny] = posts[(i + 1) % posts.length], steps = Math.ceil(Math.hypot(nx - x, ny - y) / 5);
-    for (let s = 0; s < steps; s += 1) { const p = s / steps, sag = Math.sin(p * Math.PI) * 4; px(context, Math.floor(s / 2) % 2 ? "#1b1a2e" : "#ffe14d", x + (nx - x) * p, y - 13 + (ny - y) * p + sag, 5, 4); }
+    const [nx, ny] = posts[(i + 1) % posts.length], steps = Math.ceil(Math.hypot(nx - x, ny - y));
+    for (let pass = 0; pass < 2; pass += 1) for (let s = 0; s < steps; s += 1) {
+      const p = s / steps, sag = Math.sin(p * Math.PI) * (4 + Math.sin(time * 2 + i)), tx = x + (nx - x) * p, ty = y - 14 + (ny - y) * p + sag;
+      if (!pass) { px(context, INK, tx - 1, ty - 1, 3, 7); continue; }
+      const dark = Math.floor(s / 5) % 2; px(context, dark ? R.iron[1] : R.gold[4], tx, ty, 1, 2); px(context, dark ? R.iron[0] : R.gold[3], tx, ty + 2, 1, 3);
+    }
   });
-  for (const [x, y] of posts) {
-    px(context, OUT, x - 7, y - 1, 14, 4); px(context, "#e57a30", x - 6, y - 1, 12, 2);
-    for (let i = 0; i < 8; i += 1) { const w = 3 + i; px(context, OUT, x - w / 2 - 1, y - 17 + i * 2, w + 2, 2); px(context, i > 2 && i < 5 ? "#fff4e2" : "#e57a30", x - w / 2, y - 17 + i * 2, w, 2); }
-  }
+  for (const [x, y] of [...posts].sort((a, b) => a[1] - b[1])) CONE().draw(context, x - 12, y - 25);
 }

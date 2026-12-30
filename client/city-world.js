@@ -16,14 +16,29 @@ import { drawCityPlant } from "./plant-art.js";
 import { drawCityWarehouse, drawInformant } from "./cargo-art.js";
 import { CARGO_QUEST, informantMode } from "./city-smuggler.js";
 import { isPlantQuestDone } from "./city-plant.js";
+import { drawCitySiege, drawDoorman } from "./tower-art.js";
+import { TOWER_QUEST, towerMode } from "./city-tower.js";
+import { plazaMode } from "./city-core.js";
+import { FACTORY_QUEST, factoryMode } from "./city-factory.js";
+import { drawCityFactory, drawNina } from "./factory-art.js";
+import { OVERLOAD_BOX, SAWHORSE_BOX, drawCityOverload, drawCommander, drawFireman, drawFiretruck, drawSawhorse } from "./brigade-art.js";
+import { PORTAL_SIZE, drawPortal } from "./portal-art.js";
 import { CITY_QUESTS, PLAYABLE_QUESTS, isQuestUnlocked } from "./city-guide-data.js";
 import { isPondQuestDone } from "./city-pond.js";
-import { getCampaignProgress } from "./campaign-progress.js";
+import { isFairQuestDone } from "./city-fair.js";
+import { drawCityFair, drawCityLights, drawCityPole, drawVendor } from "./fair-art.js";
+import { createCrowd, crowdGrid, mainQuestsDone } from "./city-crowd.js";
+import { CROWD_BOX, SELLER_BOX, drawPasserby, drawSeller, personPose, sellerPoint } from "./crowd-art.js";
+import { isDroneQuestDone } from "./city-courier.js";
+import { drawCourier } from "./drone-art.js";
+import { getCampaignProgress, hasCityMap } from "./campaign-progress.js";
 import { isFisherQuestDone } from "./city-fisher.js";
+import { shipHref } from "./ship-art.js";
 import { cityCarSprites, cityTallSprites, drawCityGround, drawProceduralBuilding } from "./city-art.js";
 import {
-  CITY_ARRIVAL, CITY_BUILDINGS, CITY_CAT_LADY, CITY_CAT_LADY_RADIUS, CITY_CAT_POLES, CITY_CAT_POLE_RADIUS, CITY_GUARD, CITY_GUARD_RADIUS, CITY_INFORMANT, CITY_INFORMANT_RADIUS, CITY_JOGGER, CITY_POND, CITY_TECHNICIAN, CITY_TECHNICIAN_RADIUS, CITY_VILLAGERS, CITY_VILLAGER_RADIUS, CITY_FISHER, CITY_FISHER_RADIUS, CITY_HEIGHT, CITY_PLACES, CITY_ROADS, CITY_SHIP_APPROACH, CITY_SHIP_RADIUS,
-  CITY_TRAFFIC_ROADS, CITY_WIDTH, TILE, buildingDoor, buildingHeight, catPoleApproach, isCityWalkable, isOnRoad, joggerPoint,
+  CITY_COMMANDER, CITY_COMMANDER_RADIUS, CITY_CORDON, CITY_FIREMAN, CITY_FIRETRUCK, CITY_MONUMENT, CITY_NINA, CITY_NINA_RADIUS, CITY_PLAZA, cityVillagers, setCityPlaza,
+  CITY_ARRIVAL, CITY_BUILDINGS, CITY_CAT_LADY, CITY_CAT_LADY_RADIUS, CITY_CAT_POLES, CITY_CAT_POLE_RADIUS, CITY_DOORMAN, CITY_DOORMAN_RADIUS, CITY_GUARD, CITY_GUARD_RADIUS, CITY_INFORMANT, CITY_INFORMANT_RADIUS, CITY_JOGGER, CITY_POND, CITY_TECHNICIAN, CITY_TECHNICIAN_RADIUS, CITY_VILLAGERS, CITY_VILLAGER_RADIUS, CITY_FAIR, CITY_MARKET_SQUARE, CITY_VENDOR, CITY_VENDOR_RADIUS, CITY_COURIER, CITY_COURIER_RADIUS, CITY_FISHER, CITY_FISHER_RADIUS, CITY_HEIGHT, CITY_PLACES, CITY_ROADS, CITY_SHIP_APPROACH, CITY_SHIP_RADIUS,
+  CITY_CAPTAIN, CITY_POLES, CITY_PORTALS, CITY_STALLS, CITY_TRAFFIC_ROADS, CITY_WIDTH, TILE, buildingDoor, buildingHeight, catPoleApproach, isCityWalkable, isOnRoad, joggerPoint,
 } from "./city-map.js";
 
 const WALK_SPEED = 170;
@@ -82,6 +97,9 @@ export function proceduralArt(building) {
   return proceduralCache.get(key);
 }
 
+/** Adianta a arte da cidade, um pedaço por vez, enquanto o jogador ainda está na tela do planeta. */
+export const cityWarmup = () => [() => { setCityPlaza(plazaMode()); crowdGrid(); }, cityGroundUrls, cityTallSprites, cityCarSprites, ...CITY_BUILDINGS.map((building) => () => proceduralArt(building))];
+
 // Um prédio vira um grupo com a arte (e a camada de neon), apoiado na sua linha de base.
 export function buildingNode(building) {
   const width = building.w * TILE;
@@ -133,7 +151,7 @@ export function mountDepthItems(back, front, unsorted) {
       lastSplit = at;
       items.forEach((item, index) => (index < at ? back : front).append(item.node));
     }
-    for (const item of items) if (item.moving) settle(item, walkerY);
+    for (const item of items.filter((other) => other.moving)) settle(item, walkerY);
   };
 }
 
@@ -155,29 +173,43 @@ function npcCanvas(x, y, { width, height, footX, footY, label }) {
   return { node, context };
 }
 
-// Carros flutuantes que andam pelas ruas (só enfeite, sem colisão).
+// Carros flutuantes que andam pelas ruas, de um portal até o outro.
+const CAR_MARGIN = 36;
 function mountTraffic(root) {
   const layer = root.querySelector("#city-traffic");
-  if (!layer) return () => {};
+  if (!layer) return { move: () => {}, hit: () => null, pulse: () => 0 };
   const sprites = cityCarSprites();
   const cars = [];
   CITY_TRAFFIC_ROADS.forEach((roadIndex, roadNumber) => {
     const road = CITY_ROADS[roadIndex];
     const horizontal = road.w > road.h;
-    const start = (horizontal ? road.x : road.y) * TILE;
-    const length = (horizontal ? road.w : road.h) * TILE;
+    const [from, to] = CITY_PORTALS.filter((portal) => portal.road === roadIndex).map((portal) => (horizontal ? portal.x : portal.y));
     const center = (horizontal ? road.y + road.h / 2 : road.x + road.w / 2) * TILE;
+    // O carro só aparece entre os dois portais: ao passar por um deles, some aos poucos.
+    const clip = document.createElementNS(SVG_NS, "clipPath");
+    clip.id = `city-road-clip-${roadIndex}`;
+    const area = document.createElementNS(SVG_NS, "rect");
+    const box = horizontal ? { x: from, y: center - 80, width: to - from, height: 160 } : { x: center - 80, y: from, width: 160, height: to - from };
+    for (const [name, value] of Object.entries(box)) area.setAttribute(name, String(value));
+    clip.append(area);
+    const lanes = document.createElementNS(SVG_NS, "g");
+    lanes.setAttribute("clip-path", `url(#${clip.id})`);
+    layer.append(clip, lanes);
+    // Começa e termina com o carro inteiro escondido atrás do portal.
+    const start = from - CAR_MARGIN, length = to - from + CAR_MARGIN * 2;
     for (const lane of [-1, 1]) {
       for (let i = 0; i < 2; i += 1) {
         const color = (roadNumber * 2 + i + (lane > 0 ? 1 : 0)) % sprites.length;
         const sprite = horizontal ? sprites[color].horizontal : sprites[color].vertical;
         const image = dayNightNode(sprite, { x: -sprite.width / 2, y: -sprite.height / 2, width: sprite.width, height: sprite.height }, "city-car");
-        layer.append(image);
+        lanes.append(image);
         cars.push({
-          image, horizontal, start, length, lane,
+          image, horizontal, start, length, lane, from, to, road: roadIndex,
           offset: center + lane * TILE * 0.62,
           along: ((i + 0.5 + roadNumber * 0.3) / 2) * length,
           speed: CAR_SPEED[0] + ((roadNumber + i) % 3) * ((CAR_SPEED[1] - CAR_SPEED[0]) / 2),
+          // Cada carro balança no seu ritmo, sem depender de onde está (senão ele treme ao andar).
+          phase: cars.length * 1.7,
         });
       }
     }
@@ -187,22 +219,34 @@ function mountTraffic(root) {
     for (const car of cars) {
       car.along = (car.along + car.speed * delta * car.lane + car.length) % car.length;
       const along = car.start + car.along;
-      const bob = Math.round(Math.sin(time / 260 + car.along) * 1.5);
+      const bob = Math.sin(time / 420 + car.phase) * 1.5;
       const x = car.horizontal ? along : car.offset;
-      const y = (car.horizontal ? car.offset : along) + bob;
+      const y = car.horizontal ? car.offset + bob : along;
       const flip = car.lane < 0 ? (car.horizontal ? "scale(-1 1)" : "scale(1 -1)") : "";
       car.x = x;
       car.y = y;
-      car.image.setAttribute("transform", `translate(${x.toFixed(1)} ${y.toFixed(1)}) ${flip}`);
+      car.image.setAttribute("transform", `translate(${x.toFixed(2)} ${y.toFixed(2)}) ${flip}`);
     }
   };
-  // Algum carro encosta no corpo do personagem (pés em x, y)?
+  // Algum carro encosta no corpo do personagem (pés em x, y)? Quem já entrou no portal não conta.
   const hit = (x, y) => cars.find((car) => {
     if (car.x === undefined) return false;
+    const at = car.horizontal ? car.x : car.y;
+    if (at < car.from || at > car.to) return false;
     const halfW = car.horizontal ? 28 : 12, halfH = car.horizontal ? 10 : 24;
     return x + 10 > car.x - halfW && x - 10 < car.x + halfW && y + 4 > car.y - halfH && y - 30 < car.y + halfH;
   }) || null;
-  return { move, hit };
+  /** Clarão do portal (0 a 1): acende enquanto um carro atravessa. */
+  const pulse = (portal) => {
+    let light = 0;
+    for (const car of cars) {
+      if (car.road !== portal.road || car.x === undefined) continue;
+      const distance = car.horizontal ? Math.abs(car.x - portal.x) : Math.abs(car.y - portal.y);
+      light = Math.max(light, 1 - distance / 90);
+    }
+    return light;
+  };
+  return { move, hit, pulse };
 }
 
 /** O ponto livre mais perto que fica fora do asfalto (de preferência para o lado de fora da rua do carro). */
@@ -250,7 +294,7 @@ export function unmountCityWorld() {
 }
 
 // Prédios com porta de entrar: o laboratório e as lojas.
-const PLACE_BUTTONS = { fisher: "campaign.talkFisher", lab: "campaign.enterLab", arcade: "campaign.enterArcade", battery: "campaign.enterShop", market: "campaign.enterShop", recharge: "campaign.enterShop" };
+const PLACE_BUTTONS = { fisher: "campaign.talkFisher", lab: "campaign.enterLab", krant: "campaign.enterKrant", arcade: "campaign.enterArcade", battery: "campaign.enterShop", market: "campaign.enterShop", recharge: "campaign.enterShop" };
 
 /** A missão principal que acontece neste prédio (a que fica perto da porta dele), se houver. */
 function mainQuestAt(building) {
@@ -262,8 +306,8 @@ function mainQuestAt(building) {
  * `onPlace(id)` entra no laboratório ou numa loja; `onOpenMap(position)` abre o mapa de Ampéria;
  * `isPaused()` trava o personagem enquanto uma janela (loja, mapa, mochila) está aberta;
  * `spawnAt` faz o personagem aparecer na porta de um prédio (ao sair do laboratório ou de uma loja)
- * ao lado do Guarda Bento ("guard", ao voltar do lago), do técnico ("technician", ao sair da usina),
- * da caixa do Corvo ("informant", ao sair do armazém)
+ * ao lado do Guarda Bento ("guard", ao voltar do lago), do Zé Caqui ("vendor", ao voltar da feira), da Lila ("courier", ao voltar das entregas), do técnico ("technician", ao sair da usina),
+ * da caixa do Corvo ("informant", ao sair do armazém), do porteiro ("doorman", ao sair da torre), da Comandante Brasa ("commander", ao voltar da bobina), da Nina ("nina", ao sair da fábrica)
  * ou ao lado do pescador ("fisher", ao voltar da missão do cais), da Dona Celeste ("catlady")
  * ou do poste onde está o gato ("catpole").
  */
@@ -296,15 +340,19 @@ export function mountCityWorld(root, { heldItem = () => "", onHotbarKey = () => 
     if (day) ground.setAttribute("href", day);
     if (night) groundNight?.setAttribute("href", night);
   });
+  root.querySelector("#city-ship")?.setAttribute("href", shipHref());
   const updateSky = mountSky(root);
   // Dona Celeste na porta de casa e, com a missão aceita, o Fiapo no alto de um poste.
   // Os dois entram na ordem de profundidade, junto com os prédios e os postes.
   const progress = getCampaignProgress();
+  // Entre as missões principais 3 e 4 o centro fica interditado: muda por onde todos podem andar.
+  const plaza = plazaMode(progress);
+  setCityPlaza(plaza);
   const catDone = isCatQuestDone(progress);
   const catPole = isCatLost(progress) ? CITY_CAT_POLES[progress.catPole] : null;
   const lady = npcCanvas(CITY_CAT_LADY.x, CITY_CAT_LADY.y, { width: 112, height: 96, footX: 36, footY: 88, label: "campaign.catLadyAlt" });
-  // As patas ficam sobre a lâmpada do poste (74 unidades acima do pé).
-  const lostCat = catPole && npcCanvas(catPole.x + 6, catPole.y - 73, { width: 112, height: 100, footX: 56, footY: 86, label: "campaign.catPoleAlt" });
+  // As patas ficam sobre a lâmpada do poste (80 unidades acima do pé).
+  const lostCat = catPole && npcCanvas(catPole.x + 13, catPole.y - 79, { width: 112, height: 100, footX: 56, footY: 86, label: "campaign.catPoleAlt" });
   const tracker = root.querySelector("#cat-tracker");
   let nextMeow = 0;
   let meowUntil = 0;
@@ -313,12 +361,43 @@ export function mountCityWorld(root, { heldItem = () => "", onHotbarKey = () => 
   const pondCenter = { x: CITY_POND.x * TILE, y: CITY_POND.y * TILE };
   const pond = npcCanvas(pondCenter.x, pondCenter.y, { width: 320, height: 230, footX: 160, footY: 130, label: "campaign.pondAlt" });
   const guard = npcCanvas(CITY_GUARD.x, CITY_GUARD.y, { width: 112, height: 100, footX: 56, footY: 92, label: "campaign.guardAlt" });
-  const villagers = [...CITY_VILLAGERS, { id: "jogger", ...joggerPoint(0) }].map((spec) => ({
+  const villagers = [...cityVillagers(), { id: "jogger", ...joggerPoint(0) }].map((spec) => ({
     ...spec, ...npcCanvas(spec.x, spec.y, { width: 144, height: 104, footX: 60, footY: 96, label: `campaign.villager.${spec.id}.Name` }),
   }));
   const jogger = villagers[villagers.length - 1];
   const joggerItem = { node: jogger.node, baseY: jogger.y, moving: true };
   const joggerTalk = { x: jogger.x, y: jogger.y };
+  // Feira: barracas em curto até a missão ser feita, os cordões de luz e o Zé Caqui pedindo socorro.
+  const fairDone = isFairQuestDone(progress);
+  const fairCenter = { x: (CITY_MARKET_SQUARE.x + CITY_MARKET_SQUARE.w / 2) * TILE, y: (CITY_MARKET_SQUARE.y + CITY_MARKET_SQUARE.h / 2) * TILE };
+  const fairSize = { width: CITY_FAIR.w * TILE, height: CITY_FAIR.h * TILE, footX: 0, footY: 0, label: "campaign.fairAlt" };
+  const fairSparks = npcCanvas(CITY_FAIR.x * TILE, CITY_FAIR.y * TILE, fairSize);
+  const fairLights = npcCanvas(CITY_FAIR.x * TILE, CITY_FAIR.y * TILE, fairSize);
+  const fairPoles = CITY_POLES.map((pole) => {
+    const image = npcCanvas(pole.x, pole.y, { width: 40, height: 76, footX: 18, footY: 68, label: "campaign.fairAlt" });
+    drawCityPole(image.context, 18, 68);
+    return { node: image.node, baseY: pole.y };
+  });
+  const vendor = npcCanvas(CITY_VENDOR.x, CITY_VENDOR.y, { width: 144, height: 108, footX: 60, footY: 98, label: "campaign.vendorAlt" });
+  // Pedestres: mais gente nas ruas a cada missão principal. Na feira recuperada, feirantes e fregueses.
+  const mainDone = mainQuestsDone(progress);
+  const crowd = createCrowd({ mainDone, fairDone });
+  const crowdNodes = crowd.people.map((person) => {
+    const image = npcCanvas(person.x, person.y, { ...CROWD_BOX, label: "campaign.crowdAlt" });
+    image.node.style.display = "none";
+    return { ...image, person, pose: "", item: { node: image.node, baseY: person.y, moving: false } };
+  });
+  const greetingOf = ({ line }) => {
+    const pool = [...[0, 1, 2, 3, 4].map((i) => `campaign.crowdHi${i}`), ...(mainDone ? [] : [0, 1, 2, 0, 1, 2].map((i) => `campaign.crowdEarly${i}`)), ...(closed ? [0, 1, 2, 3].map((i) => `campaign.crowdFear${i}`) : mainDone >= 3 ? [0, 1, 2, 3].map((i) => `campaign.crowdHero${i}`) : [])];
+    return t(pool[line % pool.length]);
+  };
+  const sellers = fairDone ? CITY_STALLS.map((stall, index) => {
+    const at = sellerPoint(index);
+    return { ...npcCanvas(at.x, at.y, { ...SELLER_BOX, label: "campaign.sellerAlt" }), baseY: (stall.y + 2) * TILE };
+  }) : [];
+  // Casas do sul: Lila Correia, com as encomendas paradas até a missão das entregas.
+  const parcelsDone = isDroneQuestDone(progress);
+  const courier = npcCanvas(CITY_COURIER.x, CITY_COURIER.y, { width: 168, height: 118, footX: 84, footY: 108, label: "campaign.courierAlt" });
   // Usina: no apagão até a missão principal 1 ser feita; o técnico pede socorro do lado de fora.
   const plantDone = isPlantQuestDone(progress);
   const plant = CITY_BUILDINGS.find((building) => building.id === "plant");
@@ -329,6 +408,32 @@ export function mountCityWorld(root, { heldItem = () => "", onHotbarKey = () => 
   const warehouse = CITY_BUILDINGS.find((building) => building.id === "warehouse" && mainQuestAt(building)?.id === CARGO_QUEST);
   const depot = npcCanvas(warehouse.x * TILE, warehouse.bottom * TILE, { width: 384, height: 256, footX: 0, footY: 230, label: "campaign.cityPlace.warehouse" });
   const informant = npcCanvas(CITY_INFORMANT.x, CITY_INFORMANT.y, { width: 144, height: 140, footX: 72, footY: 130, label: "campaign.boxAlt" });
+  // Torre Ampéria: sitiada pelos capangas entre a missão principal 2 e a 3; o porteiro fica ao lado da porta.
+  const hqMode = towerMode(progress);
+  const hq = CITY_BUILDINGS.find((building) => building.id === "hq");
+  const siege = hqMode === "siege" && npcCanvas(hq.x * TILE, (hq.bottom - buildingHeight(hq)) * TILE, { width: 160, height: 500, footX: 0, footY: 0, label: "campaign.towerPlaceSiege" });
+  const doorman = npcCanvas(CITY_DOORMAN.x, CITY_DOORMAN.y, { width: 144, height: 108, footX: 72, footY: 98, label: "campaign.doorAlt" });
+  // Armazém do sul: a fábrica de drones a todo vapor até a missão principal 5; a Nina espera ao lado do portão.
+  const worksMode = factoryMode(progress);
+  const works = CITY_BUILDINGS.find((building) => building.id === "warehouse" && mainQuestAt(building)?.id === FACTORY_QUEST);
+  const worksFront = worksMode !== "locked" && npcCanvas(works.x * TILE + (works.w * TILE - 384) / 2, works.bottom * TILE, { width: 384, height: 256, footX: 0, footY: 230, label: worksMode === "calm" ? "campaign.factoryAltCalm" : "campaign.factoryAlt" });
+  const nina = npcCanvas(CITY_NINA.x, CITY_NINA.y, { width: 176, height: 112, footX: 76, footY: 100, label: "campaign.ninaAlt" });
+  // Praça da Grande Bobina: cavaletes, bombeiros e o sobrecarregador; com ela salva, só a comandante e o caminhão ficam.
+  const plazaCenter = { x: CITY_PLAZA.x * TILE, y: CITY_PLAZA.y * TILE };
+  const closed = plaza === "closed";
+  const brigade = plaza !== "open" && {
+    commander: npcCanvas(CITY_COMMANDER.x, CITY_COMMANDER.y, { width: 176, height: 112, footX: 88, footY: 100, label: "campaign.commanderAlt" }),
+    truck: npcCanvas(CITY_FIRETRUCK.x, CITY_FIRETRUCK.y, { width: 136, height: 110, footX: 68, footY: 98, label: "campaign.firetruckAlt" }),
+  };
+  const overload = closed && npcCanvas(CITY_MONUMENT.x * TILE, CITY_MONUMENT.y * TILE + 28, { ...OVERLOAD_BOX, label: "campaign.overloadAlt" });
+  const fireman = closed && npcCanvas(CITY_FIREMAN.x, CITY_FIREMAN.y, { width: 176, height: 112, footX: 88, footY: 100, label: "campaign.firemanAlt" });
+  const cordon = closed ? Array.from({ length: 16 }, (_, i) => {
+    const angle = ((i + 0.5) / 16) * Math.PI * 2, x = plazaCenter.x + Math.cos(angle) * (CITY_CORDON - 6), y = plazaCenter.y + Math.sin(angle) * (CITY_CORDON - 6);
+    return { ...npcCanvas(x, y, { ...SAWHORSE_BOX, label: "campaign.cordonAlt" }), angle, baseY: y, lit: null };
+  }) : [];
+  // Portais por onde os carros entram e saem da cidade.
+  const stillPortals = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  const portals = CITY_PORTALS.map((spec) => ({ ...spec, ...npcCanvas(spec.x, spec.y, { ...PORTAL_SIZE[spec.kind], label: "campaign.portalAlt" }) }));
   let crowMode = "";
   let crowRise = 0;
   let nextPsst = 0;
@@ -339,8 +444,26 @@ export function mountCityWorld(root, { heldItem = () => "", onHotbarKey = () => 
   const sortSprites = mountDepthSprites(root, [
     { node: pond.node, baseY: pondCenter.y },
     { node: guard.node, baseY: CITY_GUARD.y },
+    // O capitão e o pescador já estão na página: só entram na ordem de profundidade.
+    ...[[captainCanvas, CITY_CAPTAIN], [fisherCanvas, CITY_FISHER]].filter(([image]) => image?.parentNode).map(([image, { y }]) => ({ node: image.parentNode, baseY: y })),
+    { node: vendor.node, baseY: CITY_VENDOR.y },
+    { node: courier.node, baseY: CITY_COURIER.y },
+    ...fairPoles,
+    ...sellers.map(({ node, baseY }) => ({ node, baseY })),
+    ...crowdNodes.map(({ item }) => item),
+    // As faíscas ficam por cima das barracas; os cordões, por cima de quem passeia na feira.
+    { node: fairSparks.node, baseY: 52 * TILE + 1 },
+    { node: fairLights.node, baseY: (CITY_FAIR.y + CITY_FAIR.h) * TILE },
     { node: facade.node, baseY: plant.bottom * TILE + 0.5 },
     { node: technician.node, baseY: CITY_TECHNICIAN.y },
+    ...(siege ? [{ node: siege.node, baseY: hq.bottom * TILE + 0.5 }] : []),
+    { node: doorman.node, baseY: CITY_DOORMAN.y },
+    ...(worksFront ? [{ node: worksFront.node, baseY: works.bottom * TILE + 0.5 }] : []),
+    { node: nina.node, baseY: CITY_NINA.y },
+    ...(brigade ? [{ node: brigade.commander.node, baseY: CITY_COMMANDER.y }, { node: brigade.truck.node, baseY: CITY_FIRETRUCK.y }] : []),
+    ...(closed ? [{ node: overload.node, baseY: CITY_MONUMENT.y * TILE + 28.5 }, { node: fireman.node, baseY: CITY_FIREMAN.y }] : []),
+    ...cordon.map(({ node, baseY }) => ({ node, baseY })),
+    ...portals.map((portal) => ({ node: portal.node, baseY: portal.kind === "side" ? portal.y + 54 : portal.y })),
     { node: depot.node, baseY: warehouse.bottom * TILE + 0.5 },
     { node: informant.node, baseY: CITY_INFORMANT.y },
     ...villagers.filter((villager) => villager !== jogger).map((villager) => ({ node: villager.node, baseY: villager.y + 1 })),
@@ -353,16 +476,18 @@ export function mountCityWorld(root, { heldItem = () => "", onHotbarKey = () => 
 
   const spawnBuilding = spawnAt && CITY_PLACES.find((building) => building.id === spawnAt);
   const position = spawnBuilding ? { ...buildingDoor(spawnBuilding) } : spawnAt === "fisher" ? { x: CITY_FISHER.x, y: CITY_FISHER.y + 60 }
-    : spawnAt === "technician" ? { ...CITY_TECHNICIAN.talk } : spawnAt === "informant" ? { ...CITY_INFORMANT.talk } : spawnAt === "guard" ? { ...CITY_GUARD.talk } : spawnAt === "catlady" ? { x: CITY_CAT_LADY.x, y: CITY_CAT_LADY.y + 50 }
+    : spawnAt === "doorman" ? { ...CITY_DOORMAN.talk } : spawnAt === "commander" ? { ...CITY_COMMANDER.talk } : spawnAt === "nina" ? { ...CITY_NINA.talk } : spawnAt === "technician" ? { ...CITY_TECHNICIAN.talk } : spawnAt === "informant" ? { ...CITY_INFORMANT.talk } : spawnAt === "guard" ? { ...CITY_GUARD.talk } : spawnAt === "vendor" ? { ...CITY_VENDOR.talk } : spawnAt === "courier" ? { ...CITY_COURIER.talk } : spawnAt === "catlady" ? { x: CITY_CAT_LADY.x, y: CITY_CAT_LADY.y + 50 }
       : spawnAt === "catpole" && catPole ? catPoleApproach(catPole) : { ...CITY_ARRIVAL };
   if (spawnBuilding) position.y += 14;
+  // Se o lugar ficou dentro da área interditada, aparece na calçada mais perto.
+  if (!isCityWalkable(position.x, position.y)) Object.assign(position, nearestSidewalk(position.x, position.y, null));
   const pressedKeys = new Set();
   const heldPointers = new Map();
   const controller = new AbortController();
   let camera = null;
   let lastTime = 0;
   let frame = 0;
-  let direction = spawnBuilding ? "down" : ["fisher", "catlady", "catpole", "guard", "technician", "informant"].includes(spawnAt) ? "up" : "left";
+  let direction = spawnBuilding ? "down" : ["fisher", "catlady", "catpole", "guard", "vendor", "courier", "technician", "informant", "doorman", "commander", "nina"].includes(spawnAt) ? "up" : "left";
   let animationId = 0;
   let selected = null;
   let sailRequested = false;
@@ -382,16 +507,24 @@ export function mountCityWorld(root, { heldItem = () => "", onHotbarKey = () => 
     { id: "catlady", point: { x: CITY_CAT_LADY.x, y: CITY_CAT_LADY.y + 44 }, radius: CITY_CAT_LADY_RADIUS, label: catDone && !catPole ? "campaign.catLadyPlaceDone" : "campaign.catLadyPlace", button: "campaign.talkCatLady" },
     ...(catPole ? [{ id: "catpole", point: { x: catPole.x, y: catPole.y + 12 }, radius: CITY_CAT_POLE_RADIUS, label: "campaign.catPolePlace", button: "campaign.climbPole" }] : []),
     { id: "technician", point: { x: CITY_TECHNICIAN.x, y: CITY_TECHNICIAN.y + 14 }, radius: CITY_TECHNICIAN_RADIUS, label: plantDone ? "campaign.techPlaceDone" : "campaign.techPlace", button: "campaign.talkTech" },
+    { id: "doorman", point: { x: CITY_DOORMAN.x, y: CITY_DOORMAN.y + 14 }, radius: CITY_DOORMAN_RADIUS, label: hqMode === "siege" ? "campaign.doorPlaceSiege" : "campaign.doorPlace", button: "campaign.talkDoor" },
+    ...(brigade ? [{ id: "commander", point: { x: CITY_COMMANDER.x, y: CITY_COMMANDER.y + 16 }, radius: CITY_COMMANDER_RADIUS, label: closed ? "campaign.plazaPlaceClosed" : "campaign.plazaPlaceDone", button: "campaign.talkCommander" }] : []),
+    { id: "nina", point: { x: CITY_NINA.x, y: CITY_NINA.y + 14 }, radius: CITY_NINA_RADIUS, label: worksMode === "running" ? "campaign.ninaPlaceRunning" : "campaign.ninaPlace", button: "campaign.talkNina" },
     { id: "informant", point: { x: CITY_INFORMANT.x, y: CITY_INFORMANT.y + 14 }, radius: CITY_INFORMANT_RADIUS, label: "campaign.boxPlace", button: "campaign.talkBox" },
     { id: "guard", point: { x: CITY_GUARD.x, y: CITY_GUARD.y + 14 }, radius: CITY_GUARD_RADIUS, label: pondDone ? "campaign.guardPlaceDone" : "campaign.guardPlace", button: "campaign.talkGuard" },
-    ...CITY_VILLAGERS.map(({ id, x, y, talk }) => ({ id: `villager:${id}`, point: id === "elder" ? talk : { x: id === "icecream" ? x + 14 : x, y: y + 14 }, radius: CITY_VILLAGER_RADIUS, label: `campaign.villager.${id}.Name`, button: "campaign.talkVillager" })),
+    { id: "vendor", point: { x: CITY_VENDOR.x, y: CITY_VENDOR.y + 14 }, radius: CITY_VENDOR_RADIUS, label: fairDone ? "campaign.vendorPlaceDone" : "campaign.vendorPlace", button: "campaign.talkVendor" },
+    { id: "courier", point: { x: CITY_COURIER.x, y: CITY_COURIER.y + 14 }, radius: CITY_COURIER_RADIUS, label: parcelsDone ? "campaign.courierPlaceDone" : "campaign.courierPlace", button: "campaign.talkCourier" },
+    ...cityVillagers().map(({ id, x, y, talk }) => ({ id: `villager:${id}`, point: id === "elder" ? talk : { x: id === "icecream" ? x + 14 : x, y: y + 14 }, radius: CITY_VILLAGER_RADIUS, label: `campaign.villager.${id}.Name`, button: "campaign.talkVillager" })),
     { id: "villager:jogger", point: joggerTalk, radius: 46, label: "campaign.villager.jogger.Name", button: "campaign.talkVillager" },
     ...CITY_PLACES.map((building) => {
       const place = { id: building.id, point: buildingDoor(building), radius: DOOR_RADIUS, label: `campaign.cityPlace.${building.id}`, button: PLACE_BUTTONS[building.id] || null };
       if (building.id === "plant") return { ...place, label: plantDone ? "campaign.plantPlaceDone" : "campaign.plantPlace" };
       // As missões principais são em ordem: o prédio avisa qual falta fazer antes.
       const quest = mainQuestAt(building);
-      if (quest && !isQuestUnlocked(quest.id, progress)) return { ...place, label: "campaign.placeLocked", params: { n: quest.order - 1 } };
+      if (quest && !isQuestUnlocked(quest.id, progress)) return { ...place, button: null, label: "campaign.placeLocked", params: { n: quest.order - 1 } };
+      if (building.id === "krant") return { ...place, label: progress.questsDone.includes("main-6") ? "campaign.krantPlaceDone" : "campaign.krantPlace" };
+      if (quest?.id === TOWER_QUEST) return { ...place, label: hqMode === "done" ? "campaign.towerPlaceDone" : "campaign.towerPlaceSiege" };
+      if (quest?.id === FACTORY_QUEST) return { ...place, label: worksMode === "calm" ? "campaign.factoryPlaceDone" : "campaign.factoryPlace" };
       return quest && !PLAYABLE_QUESTS.includes(quest.id) ? { ...place, label: "campaign.placeSoon", params: { n: quest.order } } : place;
     }),
   ];
@@ -471,7 +604,8 @@ export function mountCityWorld(root, { heldItem = () => "", onHotbarKey = () => 
     onSail();
   };
   const openMap = () => {
-    if (!onOpenMap || isPaused()) return;
+    // O mapa só existe depois que a Dra. Íris o entrega no laboratório.
+    if (!onOpenMap || isPaused() || !hasCityMap()) return;
     pressedKeys.clear();
     heldPointers.clear();
     onOpenMap({ x: position.x, y: position.y });
@@ -528,6 +662,23 @@ export function mountCityWorld(root, { heldItem = () => "", onHotbarKey = () => 
     joggerItem.baseY = jog.y;
     jogger.node.setAttribute("x", (jog.x - 60).toFixed(1));
     jogger.node.setAttribute("y", (jog.y - 96).toFixed(1));
+    // Pedestres: todos andam, mas só quem está perto da tela é desenhado (e só quando muda de pose).
+    crowd.update(isPaused() ? 0 : delta, knock ? null : position);
+    for (const entry of crowdNodes) {
+      const { person, node, item } = entry;
+      const visible = person.alpha > 0 && Math.abs(position.x - person.x) < 1100 && Math.abs(position.y - person.y) < 640;
+      if (visible !== item.moving) { item.moving = visible; node.style.display = visible ? "" : "none"; }
+      if (!visible) continue;
+      item.baseY = person.y;
+      node.setAttribute("x", (person.x - CROWD_BOX.footX).toFixed(1));
+      node.setAttribute("y", (person.y - CROWD_BOX.footY).toFixed(1));
+      if (entry.alpha !== person.alpha) { entry.alpha = person.alpha; node.style.opacity = person.alpha < 1 ? String(person.alpha) : ""; }
+      const pose = personPose(person, time / 1000);
+      if (pose === entry.pose) continue;
+      entry.pose = pose;
+      entry.context.clearRect(0, 0, CROWD_BOX.width, CROWD_BOX.height);
+      drawPasserby(entry.context, person, CROWD_BOX.footX, CROWD_BOX.footY, time / 1000, person.state === "greet" ? greetingOf(person) : "");
+    }
     sortSprites(position.y);
     // A usina também só é desenhada quando está perto da tela.
     if (Math.hypot(position.x - CITY_TECHNICIAN.x, position.y - CITY_TECHNICIAN.y) < 1100) {
@@ -536,6 +687,46 @@ export function mountCityWorld(root, { heldItem = () => "", onHotbarKey = () => 
       drawCityPlant(facade.context, seconds, { restored: plantDone });
       technician.context.clearRect(0, 0, 144, 108);
       drawTechnician(technician.context, 60, 98, seconds, { toolbox: true, attention: !plantDone && !near, calling: !plantDone && !near && seconds % 5 < 2.4, callText: t("campaign.techCall"), talking: near && isPaused(), cheer: plantDone && near && !isPaused() });
+    }
+    for (const portal of portals) {
+      if (Math.abs(position.x - portal.x) < 1100 && Math.abs(position.y - portal.y) < 700) drawPortal(portal.context, portal.kind, stillPortals ? 0 : time / 1000, traffic.pulse(portal));
+    }
+    // A torre sitiada e o porteiro.
+    if (Math.hypot(position.x - CITY_NINA.x, position.y - CITY_NINA.y) < 1100) {
+      const seconds = time / 1000, near = selected?.id === "nina", talking = near && isPaused(), running = worksMode === "running";
+      if (worksFront) { worksFront.context.clearRect(0, 0, 384, 256); drawCityFactory(worksFront.context, seconds, { calm: worksMode === "calm" }); }
+      nina.context.clearRect(0, 0, 176, 112);
+      drawNina(nina.context, 76, 100, seconds, { attention: running && !near, calling: running && !near && seconds % 5 < 2.4, callText: t("campaign.ninaCall"), talking, salute: worksMode === "calm" && near && !talking });
+    }
+    if (Math.hypot(position.x - CITY_DOORMAN.x, position.y - CITY_DOORMAN.y) < 1100) {
+      const seconds = time / 1000, near = selected?.id === "doorman", talking = near && isPaused();
+      if (siege) { siege.context.clearRect(0, 0, 160, 500); drawCitySiege(siege.context, seconds); }
+      doorman.context.clearRect(0, 0, 144, 108);
+      drawDoorman(doorman.context, 72, 98, seconds, { attention: hqMode === "siege" && !near, calling: hqMode === "siege" && !near && seconds % 5 < 2.4, callText: t("campaign.doorCall"), talking, salute: hqMode !== "siege" && near && !talking });
+    }
+    // A praça interditada, os bombeiros e a bobina.
+    if (brigade && Math.hypot(position.x - plazaCenter.x, position.y - plazaCenter.y) < 1100) {
+      const seconds = time / 1000, near = selected?.id === "commander", talking = near && isPaused();
+      const { commander, truck } = brigade;
+      truck.context.clearRect(0, 0, 136, 110);
+      drawFiretruck(truck.context, 68, 98, stillPortals ? 0 : seconds, { alarm: closed && !stillPortals });
+      commander.context.clearRect(0, 0, 176, 112);
+      drawCommander(commander.context, 88, 100, seconds, { attention: closed && !near, calling: closed && !near && seconds % 5 < 2.4, callText: t("campaign.commanderCall"), talking, salute: !closed && near && !talking });
+      if (closed) {
+        overload.context.clearRect(0, 0, OVERLOAD_BOX.width, OVERLOAD_BOX.height);
+        drawCityOverload(overload.context, seconds, { still: stillPortals });
+        fireman.context.clearRect(0, 0, 176, 112);
+        const guarding = Math.hypot(position.x - CITY_FIREMAN.x, position.y - CITY_FIREMAN.y) < 120 || seconds % 6 < 2.6;
+        drawFireman(fireman.context, 88, 100, seconds, { message: guarding ? t("campaign.firemanCall") : "" });
+        for (const [i, horse] of cordon.entries()) {
+          // O giroflex corre em volta do cordão; cada cavalete só é refeito quando acende ou apaga.
+          const lit = !stillPortals && (Math.floor(seconds * 8) - i + 1600) % 8 < 2;
+          if (lit === horse.lit) continue;
+          horse.lit = lit;
+          horse.context.clearRect(0, 0, SAWHORSE_BOX.width, SAWHORSE_BOX.height);
+          drawSawhorse(horse.context, horse.angle, lit);
+        }
+      }
     }
     // O armazém também: o Corvo sobe da caixa quando o jogador chega perto, à noite.
     updateCrowMode();
@@ -559,6 +750,28 @@ export function mountCityWorld(root, { heldItem = () => "", onHotbarKey = () => 
         sail();
       }
     }
+    // A feira também.
+    if (Math.hypot(position.x - fairCenter.x, position.y - fairCenter.y) < 1100) {
+      const seconds = time / 1000, still = stillPortals ? 0 : seconds, near = selected?.id === "vendor", talking = near && isPaused();
+      for (const { context: layer } of [fairSparks, fairLights]) layer.clearRect(0, 0, fairSize.width, fairSize.height);
+      drawCityFair(fairSparks.context, still, { restored: fairDone });
+      drawCityLights(fairLights.context, still, { restored: fairDone });
+      sellers.forEach((seller, index) => {
+        const customer = crowd.customerOf(index);
+        // Sem freguês, cada um grita o seu pregão de vez em quando.
+        const calling = !customer && Math.floor(seconds / 2.5) % 7 === (index * 3) % 7;
+        seller.context.clearRect(0, 0, SELLER_BOX.width, SELLER_BOX.height);
+        drawSeller(seller.context, index, SELLER_BOX.footX, SELLER_BOX.footY, seconds, { customer, call: calling ? t(`campaign.stallCall${index}`) : "", thanks: t("campaign.crowdThanks") });
+      });
+      vendor.context.clearRect(0, 0, 144, 108);
+      drawVendor(vendor.context, 60, 98, seconds, { basket: true, attention: !fairDone && !near, calling: !fairDone && !near && seconds % 5 < 2.4, callText: t("campaign.vendorCall"), talking, cheer: fairDone && near && !talking });
+    }
+    // A carteira também.
+    if (Math.hypot(position.x - CITY_COURIER.x, position.y - CITY_COURIER.y) < 1100) {
+      const seconds = time / 1000, near = selected?.id === "courier", talking = near && isPaused();
+      courier.context.clearRect(0, 0, 168, 118);
+      drawCourier(courier.context, 84, 108, seconds, { done: parcelsDone, attention: !parcelsDone && !near, calling: !parcelsDone && !near && seconds % 5 < 2.4, callText: t("campaign.courierCall"), talking, cheer: parcelsDone && near && !talking });
+    }
     // O parque só é desenhado quando está perto da tela.
     if (Math.hypot(position.x - pondCenter.x, position.y - pondCenter.y) < 1100) {
       const seconds = time / 1000;
@@ -581,7 +794,7 @@ export function mountCityWorld(root, { heldItem = () => "", onHotbarKey = () => 
     }
     if (captainContext) {
       captainContext.clearRect(0, 0, captainCanvas.width, captainCanvas.height);
-      drawCaptain(captainContext, 24, 40, time / 1000, { waving: selected?.id === "ship" });
+      drawCaptain(captainContext, 32, 70, time / 1000, { waving: selected?.id === "ship" });
     }
     if (fisherContext) {
       fisherContext.clearRect(0, 0, fisherCanvas.width, fisherCanvas.height);

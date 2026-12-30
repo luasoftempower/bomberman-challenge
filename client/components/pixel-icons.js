@@ -1,3 +1,5 @@
+import { iconPiece } from "../fx.js";
+
 // Ícones em pixel art (mapas de caracteres -> SVG nítido), no estilo arcade da campanha.
 const OUTLINE = "#0a1219";
 
@@ -96,22 +98,28 @@ export function pixelRects({ rows, colors }, offsetX = 0, offsetY = 0) {
   return rects;
 }
 
-export function pixelSvg({ rows, colors }, className = "") {
-  const width = rows[0].length;
-  const height = rows.length;
+const svgKeys = new WeakMap();
+let svgCount = 0;
+/** SVG nítido de um ícone, com o dobro da definição do mapa e o volume do traço do jogo. */
+const svgTag = (width, height, className, rects) => `<svg class="${className}" viewBox="0 0 ${width} ${height}" shape-rendering="crispEdges" aria-hidden="true" focusable="false">${rects}</svg>`;
+/** Uma peça esculpida (sculpt.js) como SVG, para usar no meio do HTML. */
+export function pieceSvg(image, className = "") {
+  const { width, height, data: d } = image;
   let rects = "";
-  rows.forEach((row, y) => {
-    // Junta pixels vizinhos da mesma cor num só retângulo para um SVG enxuto.
-    let x = 0;
-    while (x < width) {
-      const key = row[x];
-      let run = 1;
-      while (x + run < width && row[x + run] === key) run += 1;
-      if (colors[key]) rects += `<rect x="${x}" y="${y}" width="${run}" height="1" fill="${colors[key]}"/>`;
-      x += run;
-    }
-  });
-  return `<svg class="${className}" viewBox="0 0 ${width} ${height}" shape-rendering="crispEdges" aria-hidden="true" focusable="false">${rects}</svg>`;
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width;) {
+    const k = (y * width + x) * 4;
+    let run = 1;
+    while (x + run < width && [0, 1, 2, 3].every((c) => d[k + c] === d[k + run * 4 + c])) run += 1;
+    if (d[k + 3]) rects += `<rect x="${x}" y="${y}" width="${run}" height="1" fill="rgb(${d[k]},${d[k + 1]},${d[k + 2]})"/>`;
+    x += run;
+  }
+  return svgTag(width, height, className, rects);
+}
+export function pixelSvg(icon, className = "") {
+  const { rows } = icon;
+  if (rows[0].length > 26) return svgTag(rows[0].length, rows.length, className, pixelRects(icon));
+  if (!svgKeys.has(rows)) svgKeys.set(rows, `svg-${svgCount += 1}`);
+  return pieceSvg(iconPiece(svgKeys.get(rows), icon), className);
 }
 
 const CAPACITOR_PIXELS = {

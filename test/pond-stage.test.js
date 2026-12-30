@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createMatch } from "../shared/sim.js";
 import { BLAST_SECONDS, FUSE_SECONDS, TILE_SIZE } from "../shared/constants.js";
 import { BREATH_SECONDS, CATFISH_HP, LANES, LEAPS, PONDS, POND_FISH, POND_LAYOUT, TUB_TILE, createPondStage, whiskerLines } from "../client/pond-stage.js";
-import { PEOPLE_IDS, personRows, FISH_ICON } from "../client/plaza-art.js";
+import { PEOPLE_IDS, personFace, FISH_ICON } from "../client/plaza-art.js";
 import { CITY_GUARD, CITY_JOGGER, CITY_VILLAGERS, isCityWalkable, joggerPoint } from "../client/city-map.js";
 import { PLAYABLE_QUESTS } from "../client/city-guide-data.js";
 import { dictionaries } from "../client/i18n/index.js";
@@ -195,7 +195,7 @@ test("sem vidas compradas, a primeira queda encerra a missão", () => {
 });
 
 test("os moradores estão bem desenhados, com falas nas duas línguas, e dá para chegar a todos", () => {
-  for (const id of PEOPLE_IDS) assert.equal(new Set(personRows(id).map((row) => row.length)).size, 1, id);
+  for (const id of PEOPLE_IDS) assert.equal(new Set(personFace(id).rows.map((row) => row.length)).size, 1, id);
   assert.equal(new Set(FISH_ICON.rows.map((row) => row.length)).size, 1);
   for (const { id, talk } of CITY_VILLAGERS) {
     assert.ok(isCityWalkable(talk.x, talk.y), id);

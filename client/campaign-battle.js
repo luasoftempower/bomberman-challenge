@@ -17,12 +17,24 @@ import { CAT_LINES, CAT_RATS, createCatStage, PETS_TOTAL } from "./cat-stage.js"
 import { CATFISH_HP, createPondStage, POND_FISH } from "./pond-stage.js";
 import { fishIconCanvas } from "./pond-art.js";
 import { pondRewardMarkup } from "./city-pond.js";
+import { createFairStage, STALLS, TANGLE_HP } from "./fair-stage.js";
+import { stallIconCanvas } from "./fair-art.js";
+import { FAIR_QUEST, fairRewardMarkup } from "./city-fair.js";
 import { DRAINER_HP, GENERATORS, createPlantStage } from "./plant-stage.js";
 import { robotIconCanvas } from "./plant-art.js";
 import { PLANT_QUEST, plantRewardMarkup } from "./city-plant.js";
 import { CONTAINERS, CRANE_HP, PROOFS, createCargoStage } from "./cargo-stage.js";
 import { cargoIconCanvas, proofIconCanvas } from "./cargo-art.js";
 import { CARGO_QUEST, cargoRewardMarkup } from "./city-smuggler.js";
+import { BOSS_HP, HOSTAGES_TOTAL, TOWER_FLOORS, createTowerStage } from "./tower-stage.js";
+import { towerIconCanvas } from "./tower-art.js";
+import { TOWER_QUEST, towerRewardMarkup } from "./city-tower.js";
+import { BOSS_HP as CORE_BOSS_HP, CIRCUITS, LEECHES, createCoreStage } from "./core-stage.js";
+import { coreIconCanvas } from "./core-art.js";
+import { CORE_QUEST, coreRewardMarkup } from "./city-core.js";
+import { BOSS_HP as QUEEN_HP, MACHINES, TANKS_TOTAL, createFactoryStage } from "./factory-stage.js";
+import { factoryIconCanvas } from "./factory-art.js";
+import { FACTORY_QUEST, factoryRewardMarkup } from "./city-factory.js";
 import { catRewardMarkup } from "./city-cat.js";
 import { fisherRewardMarkup } from "./city-fisher.js";
 import { questById } from "./city-guide-data.js";
@@ -30,7 +42,9 @@ import { createQuarryStage, QUARRY_GOLEMS } from "./quarry-stage.js";
 import { golemIconCanvas } from "./quarry-art.js";
 import { createForestStage, FOREST_INSECTS } from "./forest-stage.js";
 import { insectIconCanvas } from "./forest-creatures.js";
-import { playAlertSound, playBeltSound, playBombExplosionSound, playBossHitSound, playBossRoarSound, playBoxSound, playDeathSound, playGlitchPop, playGulpSound, playMeowSound, playPickupSound, playPowerUpSound, playPurrSound, playShockSound, playSirenSound, playSlamSound, playSplashSound, playSpottedSound, playSuctionSound, playThrowSound, playWhistleSound, playWinSound, setMenuMusicActive, startBattleTheme, stopMatchAudio } from "./audio.js";
+import { playDischargeSound, playPlateSound, playSurgeSound } from "./audio.js";
+import { playPopcornSound, playStallLitSound, playWindUpSound } from "./audio.js";
+import { playAlertSound, playBeltSound, playBombExplosionSound, playBossHitSound, playBossRoarSound, playBoxSound, playDeathSound, playElevatorDing, playElevatorJolt, playElevatorRide, playGlitchPop, playGulpSound, playMeowSound, playPickupSound, playPowerUpSound, playPurrSound, playShieldSound, playShockSound, playSirenSound, playSlamSound, playSplashSound, playSpottedSound, playSuctionSound, playThrowSound, playWhistleSound, playWinSound, setMenuMusicActive, startBattleTheme, stopMatchAudio, playReprogramSound, playPressSound, playTickSound, playLaserBeam } from "./audio.js";
 
 const portOpponents = [
   ["campaign.botOne", "bot-watch"],
@@ -52,12 +66,20 @@ export function startCampaignBattle(root, onReturn, { stageId = "port" } = {}) {
   const isCat = stageId === "cat";
   // Missão secundária da cidade: os peixes faiscantes do lago do parque.
   const isPond = stageId === "pond";
+  // Missão secundária da cidade: as barracas em curto da Feira da Praça.
+  const isFair = stageId === "fair";
   // Missão principal 1 da cidade: o apagão, dentro da Usina Raivolt.
   const isPlant = stageId === "plant";
   // Missão principal 2 da cidade: a carga clandestina, dentro do Armazém do Porto.
   const isCargo = stageId === "cargo";
+  // Missão principal 3 da cidade: o cerco, subindo a Torre Ampéria andar por andar.
+  const isTower = stageId === "tower";
+  // Missão principal 4 da cidade: a Grande Bobina sobrecarregada, na praça e dentro dela.
+  const isCore = stageId === "core";
+  // Missão principal 5 da cidade: a fábrica de drones, dentro do armazém do sul.
+  const isFactory = stageId === "factory";
   // Nas fases 2 e 3 (e no chefe) os inimigos não são jogadores da simulação: são inimigos arcade próprios.
-  const opponents = isForest || isQuarry || isKraken || isPier || isCat || isPond || isPlant || isCargo ? [] : portOpponents;
+  const opponents = isForest || isQuarry || isKraken || isPier || isCat || isPond || isFair || isPlant || isCargo || isTower || isCore || isFactory ? [] : portOpponents;
   const players = [
     { id: "campaign-player", slot: 0, name: localStorage.getItem("blast-name") || t("common.defaultName"), kind: "human" },
     ...opponents.map(([nameKey], index) => ({ id: `port-robot-${index + 1}`, slot: index + 1, name: t(nameKey), kind: "bot" })),
@@ -69,9 +91,9 @@ export function startCampaignBattle(root, onReturn, { stageId = "port" } = {}) {
   // Habilidades compradas em Ampéria e equipadas no inventário valem em toda partida
   // (e continuam equipadas mesmo depois de uma derrota).
   applyEquippedAbilities(state.players[0], { applyPower: (player, power) => applyPowerup(state, player, power) });
-  state.mapTheme = isForest ? "forest" : isQuarry ? "quarry" : isKraken ? "kraken" : isPier ? "pier" : isCat ? "cat" : isPond ? "pond" : isPlant ? "plant" : isCargo ? "cargo" : "harbor";
+  state.mapTheme = isForest ? "forest" : isQuarry ? "quarry" : isKraken ? "kraken" : isPier ? "pier" : isCat ? "cat" : isPond ? "pond" : isFair ? "fair" : isPlant ? "plant" : isCargo ? "cargo" : isTower ? "tower" : isCore ? "core" : isFactory ? "factory" : "harbor";
   state.mapId = "original";
-  state.mapName = t(isForest ? "campaign.forestBattleTitle" : isQuarry ? "campaign.quarryBattleTitle" : isKraken ? "campaign.krakenBattleTitle" : isPier ? "campaign.pierBattleTitle" : isCat ? "campaign.catBattleTitle" : isPond ? "campaign.pondBattleTitle" : isPlant ? "campaign.plantBattleTitle" : isCargo ? "campaign.cargoBattleTitle" : "campaign.battleTitle");
+  state.mapName = t(isForest ? "campaign.forestBattleTitle" : isQuarry ? "campaign.quarryBattleTitle" : isKraken ? "campaign.krakenBattleTitle" : isPier ? "campaign.pierBattleTitle" : isCat ? "campaign.catBattleTitle" : isPond ? "campaign.pondBattleTitle" : isFair ? "campaign.fairBattleTitle" : isPlant ? "campaign.plantBattleTitle" : isCargo ? "campaign.cargoBattleTitle" : isTower ? "campaign.towerBattleTitle" : isCore ? "campaign.coreBattleTitle" : isFactory ? "campaign.factoryBattleTitle" : "campaign.battleTitle");
   const forest = isForest ? createForestStage(state, {
     onExplosion: playBombExplosionSound,
     onDeath: playDeathSound,
@@ -125,6 +147,24 @@ export function startCampaignBattle(root, onReturn, { stageId = "port" } = {}) {
     onGulp: playGulpSound,
     onHit: playBossHitSound,
   }) : null;
+  const fair = isFair ? createFairStage(state, {
+    lives: missionLives(),
+    onExplosion: playBombExplosionSound,
+    onDeath: playDeathSound,
+    onPulse: playShockSound,
+    onAttack: (id) => (id === "fruit" ? playSlamSound : id === "toys" ? playWindUpSound : id === "lanterns" ? playAlertSound : playPopcornSound)(),
+    onPop: () => playGlitchPop(1),
+    onBlock: playShieldSound,
+    onKill: () => playGlitchPop(2),
+    onDamage: playBossHitSound,
+    onFix: playStallLitSound,
+    onRoar: playBossRoarSound,
+    onRoll: playThrowSound,
+    onBump: playSlamSound,
+    onStick: playBoxSound,
+    onHit: playBossHitSound,
+    onParty: playStallLitSound,
+  }) : null;
   const plant = isPlant ? createPlantStage(state, {
     lives: missionLives(),
     onExplosion: playBombExplosionSound,
@@ -156,11 +196,84 @@ export function startCampaignBattle(root, onReturn, { stageId = "port" } = {}) {
     onGrab: playAlertSound,
     onHit: playBossHitSound,
   }) : null;
-  // A fase arcade em curso (bosque, pedreira, chefe, cais, gato, lago, usina ou armazém), com tick/view/drawOverlay próprios.
-  const arcade = forest || quarry || kraken || pier || catRescue || pond || plant || cargo;
-  const stageNumber = isForest ? "FASE 02" : isQuarry ? "FASE 03" : isKraken ? t("campaign.krakenStageNumber") : isPlant || isCargo ? t("campaign.mainQuestLabel", { n: questById(isPlant ? PLANT_QUEST : CARGO_QUEST).order }) : isPier || isCat || isPond ? t("campaign.pierStageNumber") : "FASE 01";
-  const titleKey = isForest ? "campaign.forestBattleTitle" : isQuarry ? "campaign.quarryBattleTitle" : isKraken ? "campaign.krakenBattleTitle" : isPier ? "campaign.pierBattleTitle" : isCat ? "campaign.catBattleTitle" : isPond ? "campaign.pondBattleTitle" : isPlant ? "campaign.plantBattleTitle" : isCargo ? "campaign.cargoBattleTitle" : "campaign.battleTitle";
-  const backKey = isPier || isCat || isPond || isPlant || isCargo ? "campaign.pierBackToCity" : "campaign.backToIsland";
+  const tower = isTower ? createTowerStage(state, {
+    lives: missionLives(),
+    onExplosion: playBombExplosionSound,
+    onDeath: playDeathSound,
+    onDing: playElevatorDing,
+    onRide: playElevatorRide,
+    onJolt: playElevatorJolt,
+    onSpot: playSpottedSound,
+    onThrow: playThrowSound,
+    onShock: playShockSound,
+    onLaser: playShockSound,
+    onBlock: playShieldSound,
+    onKill: () => playGlitchPop(2),
+    onFree: playPickupSound,
+    onVest: playBoxSound,
+    onLand: playSlamSound,
+    onRoar: playBossRoarSound,
+    onHit: playBossHitSound,
+  }) : null;
+  const core = isCore ? createCoreStage(state, {
+    lives: missionLives(),
+    onExplosion: playBombExplosionSound,
+    onDeath: playDeathSound,
+    onTurn: playPlateSound,
+    onSabotage: playSpottedSound,
+    onCircuit: playPowerUpSound,
+    onDischarge: playDischargeSound,
+    onSurge: playSurgeSound,
+    onStrike: playShockSound,
+    onHatch: playElevatorDing,
+    onDive: playElevatorRide,
+    onLand: playSlamSound,
+    onBeam: playWindUpSound,
+    onKill: () => playGlitchPop(2),
+    onLeech: playGulpSound,
+    onArm: playPickupSound,
+    onCharge: playAlertSound,
+    onBackfire: playDischargeSound,
+    onBlock: playShieldSound,
+    onRoar: playBossRoarSound,
+    onHit: playBossHitSound,
+    onSuit: playBoxSound,
+    onCalm: playPowerUpSound,
+  }) : null;
+  const factory = isFactory ? createFactoryStage(state, {
+    lives: missionLives(),
+    onExplosion: playBombExplosionSound,
+    onDeath: playDeathSound,
+    onDown: () => playGlitchPop(1),
+    onAlly: playReprogramSound,
+    onHack: playWindUpSound,
+    onOpen: playPickupSound,
+    onBlock: playShieldSound,
+    onDamage: playTickSound,
+    onWreck: playBossHitSound,
+    onGate: playElevatorDing,
+    onRide: playElevatorRide,
+    onLand: playSlamSound,
+    onAim: playAlertSound,
+    onStrike: playLaserBeam,
+    onKill: () => playGlitchPop(2),
+    onPress: playPressSound,
+    onSlam: playSlamSound,
+    onStun: playShieldSound,
+    onRoar: playBossRoarSound,
+    onRain: playAlertSound,
+    onSquad: playSirenSound,
+    onBeam: playWindUpSound,
+    onSwarm: playReprogramSound,
+    onHit: playBossHitSound,
+    onSave: playShieldSound,
+    onFreed: playPowerUpSound,
+  }) : null;
+  // A fase arcade em curso (bosque, pedreira, chefe, cais, gato, lago, usina, armazém, torre, bobina ou fábrica), com tick/view/drawOverlay próprios.
+  const arcade = forest || quarry || kraken || pier || catRescue || pond || fair || plant || cargo || tower || core || factory;
+  const stageNumber = isForest ? "FASE 02" : isQuarry ? "FASE 03" : isKraken ? t("campaign.krakenStageNumber") : isPlant || isCargo || isTower || isCore || isFactory ? t("campaign.mainQuestLabel", { n: questById(isPlant ? PLANT_QUEST : isCargo ? CARGO_QUEST : isTower ? TOWER_QUEST : isCore ? CORE_QUEST : FACTORY_QUEST).order }) : isPier || isCat || isPond || isFair ? t("campaign.pierStageNumber") : "FASE 01";
+  const titleKey = isForest ? "campaign.forestBattleTitle" : isQuarry ? "campaign.quarryBattleTitle" : isKraken ? "campaign.krakenBattleTitle" : isPier ? "campaign.pierBattleTitle" : isCat ? "campaign.catBattleTitle" : isPond ? "campaign.pondBattleTitle" : isFair ? "campaign.fairBattleTitle" : isPlant ? "campaign.plantBattleTitle" : isCargo ? "campaign.cargoBattleTitle" : isTower ? "campaign.towerBattleTitle" : isCore ? "campaign.coreBattleTitle" : isFactory ? "campaign.factoryBattleTitle" : "campaign.battleTitle";
+  const backKey = isPier || isCat || isPond || isFair || isPlant || isCargo || isTower || isCore || isFactory ? "campaign.pierBackToCity" : "campaign.backToIsland";
   // Poça central 3x3: fica visualmente aberta para o mar e não é caminhável.
   if (!arcade) {
     const centerWater = state.grid.split("");
@@ -187,6 +300,9 @@ export function startCampaignBattle(root, onReturn, { stageId = "port" } = {}) {
     : isPond
       ? POND_FISH.map((entry, i) => `<div class="campaign-opponent campaign-insect campaign-pond-fish" id="campaign-opponent-${i + 1}"><img alt="" src="${fishIconCanvas(i, entry.type).toDataURL()}"><b>${text(entry.nameKey)}</b><span>${text("campaign.fishLoose")}</span></div>`).join("")
         + `<div class="campaign-opponent campaign-catfish-row" id="campaign-catfish-row"><i aria-hidden="true"></i><b>${text("campaign.pondBossUnknown")}</b><span>${text("campaign.pondBossHidden")}</span></div>`
+    : isFair
+      ? STALLS.map((stall, i) => `<div class="campaign-opponent campaign-insect campaign-fair-stall" id="campaign-opponent-${i + 1}"><img alt="" src="${stallIconCanvas(stall.id).toDataURL()}"><b>${text(stall.nameKey || `campaign.fairStall.${stall.id}`)}</b><span>${text("campaign.stallShorted")}</span></div>`).join("")
+        + `<div class="campaign-opponent campaign-tangle-row" id="campaign-tangle-row"><i aria-hidden="true"></i><b>${text("campaign.fairBossUnknown")}</b><span>${text("campaign.pondBossHidden")}</span></div>`
     : isPlant
       ? GENERATORS.map((gen, i) => `<div class="campaign-opponent campaign-generator" id="campaign-generator-${i + 1}"><i aria-hidden="true"></i><b>${text(gen.nameKey)}</b><span>${text("campaign.genDrained")}</span></div>`).join("")
         + `<div class="campaign-opponent campaign-insect campaign-plant-robot" id="campaign-sentries"><img alt="" src="${robotIconCanvas("sentry").toDataURL()}"><b>${text("campaign.plantSentry")}</b><span>×0</span></div>`
@@ -197,16 +313,30 @@ export function startCampaignBattle(root, onReturn, { stageId = "port" } = {}) {
         + `<div class="campaign-opponent campaign-insect campaign-cargo-robot" id="campaign-containers"><img alt="" src="${cargoIconCanvas("container").toDataURL()}"><b>${text("campaign.cargoContainers")}</b><span>×${CONTAINERS.length}</span></div>`
         + [["watchers", "watcher", "campaign.cargoWatchers"], ["forklifts", "forklift", "campaign.cargoForklifts"], ["wasps", "wasp", "campaign.cargoWasps"]].map(([id, type, nameKey]) => `<div class="campaign-opponent campaign-insect campaign-cargo-robot" id="campaign-${id}"><img alt="" src="${cargoIconCanvas(type).toDataURL()}"><b>${text(nameKey)}</b><span>×0</span></div>`).join("")
         + `<div class="campaign-opponent campaign-crane-row" id="campaign-crane-row"><i aria-hidden="true"></i><b>${text("campaign.cargoBossUnknown")}</b><span>${text("campaign.pondBossHidden")}</span></div>`
+    : isTower
+      ? TOWER_FLOORS.map((floor, i) => `<div class="campaign-opponent campaign-tower-floor" id="campaign-floor-${i + 1}"><i aria-hidden="true">${floor.label}</i><b>${text(floor.nameKey)}</b><span>${text("campaign.towerFloorTaken")}</span></div>`).reverse().join("")
+        + `<div class="campaign-opponent campaign-insect campaign-tower-count" id="campaign-goons"><img alt="" src="${towerIconCanvas("thug").toDataURL()}"><b>${text("campaign.towerGoons")}</b><span>×0</span></div>`
+        + `<div class="campaign-opponent campaign-insect campaign-tower-count" id="campaign-hostages"><img alt="" src="${towerIconCanvas("hostage").toDataURL()}"><b>${text("campaign.towerHostages")}</b><span>0/${HOSTAGES_TOTAL}</span></div>`
+        + `<div class="campaign-opponent campaign-hand-row" id="campaign-hand-row"><i aria-hidden="true"></i><b>${text("campaign.towerBossUnknown")}</b><span>${text("campaign.pondBossHidden")}</span></div>`
+    : isCore
+      ? [["square", "campaign.coreActSquare", `0/${CIRCUITS.length}`], ["heart", "campaign.coreActHeart", t("campaign.pondBossHidden")]].map(([id, nameKey, value], i) => `<div class="campaign-opponent campaign-tower-floor" id="campaign-core-${id}"><i aria-hidden="true">${i + 1}</i><b>${text(nameKey)}</b><span>${value}</span></div>`).join("")
+        + [["wisps", "wisp", "campaign.coreWisps"], ["saboteurs", "saboteur", "campaign.coreSaboteurs"]].map(([id, type, nameKey]) => `<div class="campaign-opponent campaign-insect campaign-tower-count" id="campaign-${id}"><img alt="" src="${coreIconCanvas(type).toDataURL()}"><b>${text(nameKey)}</b><span>×0</span></div>`).join("")
+        + `<div class="campaign-opponent campaign-insect campaign-tower-count" id="campaign-suit"><img alt="" src="${coreIconCanvas("suit").toDataURL()}"><b>${text("campaign.coreHudSuit")}</b><span></span></div>`
+        + `<div class="campaign-opponent campaign-hand-row" id="campaign-overloader-row"><i aria-hidden="true"></i><b>${text("campaign.coreBossUnknown")}</b><span>${text("campaign.pondBossHidden")}</span></div>`
+    : isFactory
+      ? [["line", "campaign.factoryActLine", `0/${MACHINES.length}`], ["press", "campaign.factoryActPress", t("campaign.pondBossHidden")]].map(([id, nameKey, value], i) => `<div class="campaign-opponent campaign-tower-floor" id="campaign-factory-${id}"><i aria-hidden="true">${i + 1}</i><b>${text(nameKey)}</b><span>${value}</span></div>`).join("")
+        + [["allies", "ally", "campaign.factoryAllies"], ["scouts", "scout", "campaign.factoryScouts"], ["gunners", "gunner", "campaign.factoryGunners"], ["tanks", "tank", "campaign.factoryTanksRow"]].map(([id, type, nameKey]) => `<div class="campaign-opponent campaign-insect campaign-tower-count" id="campaign-${id}"><img alt="" src="${factoryIconCanvas(type).toDataURL()}"><b>${text(nameKey)}</b><span>×0</span></div>`).join("")
+        + `<div class="campaign-opponent campaign-hand-row" id="campaign-queen-row"><i aria-hidden="true"></i><b>${text("campaign.factoryBossUnknown")}</b><span>${text("campaign.pondBossHidden")}</span></div>`
     : isQuarry
       ? QUARRY_GOLEMS.map((golem, i) => `<div class="campaign-opponent campaign-insect campaign-golem" id="campaign-opponent-${i + 1}"><img alt="" src="${golemIconCanvas(golem.type).toDataURL()}"><b>${text(golem.nameKey)}</b><span>${text("hud.alive")}</span></div>`).join("")
       : opponents.map(([nameKey, className], i) => `<div class="campaign-opponent ${className}" id="campaign-opponent-${i + 1}"><i aria-hidden="true"></i><b>${text(nameKey)}</b><span>${text("hud.alive")}</span></div>`).join("");
-  const sideTitle = isForest ? "campaign.forestBattleBots" : isQuarry ? "campaign.quarryBattleBots" : isKraken ? "campaign.krakenBattleBots" : isPier ? "campaign.pierBattleBots" : isCat ? "campaign.catBattleBots" : isPond ? "campaign.pondBattleBots" : isPlant ? "campaign.plantBattleBots" : isCargo ? "campaign.cargoBattleBots" : "campaign.battleBots";
-  const helpKey = isForest ? "campaign.forestBattleHelp" : isQuarry ? "campaign.quarryBattleHelp" : isKraken ? "campaign.krakenBattleHelp" : isPier ? "campaign.pierBattleHelp" : isCat ? "campaign.catBattleHelp" : isPond ? "campaign.pondBattleHelp" : isPlant ? "campaign.plantBattleHelp" : isCargo ? "campaign.cargoBattleHelp" : "campaign.battleHelp";
-  root.innerHTML = `<main class="game-shell campaign-battle ${isForest ? "campaign-battle-forest" : ""} ${isQuarry ? "campaign-battle-quarry" : ""} ${isKraken ? "campaign-battle-kraken" : ""} ${isPier ? "campaign-battle-pier" : ""} ${isCat ? "campaign-battle-cat" : ""} ${isPond ? "campaign-battle-pond" : ""} ${isPlant ? "campaign-battle-plant" : ""} ${isCargo ? "campaign-battle-cargo" : ""} match-live">
+  const sideTitle = isForest ? "campaign.forestBattleBots" : isQuarry ? "campaign.quarryBattleBots" : isKraken ? "campaign.krakenBattleBots" : isPier ? "campaign.pierBattleBots" : isCat ? "campaign.catBattleBots" : isPond ? "campaign.pondBattleBots" : isFair ? "campaign.fairBattleBots" : isPlant ? "campaign.plantBattleBots" : isCargo ? "campaign.cargoBattleBots" : isTower ? "campaign.towerBattleBots" : isCore ? "campaign.coreBattleBots" : isFactory ? "campaign.factoryBattleBots" : "campaign.battleBots";
+  const helpKey = isForest ? "campaign.forestBattleHelp" : isQuarry ? "campaign.quarryBattleHelp" : isKraken ? "campaign.krakenBattleHelp" : isPier ? "campaign.pierBattleHelp" : isCat ? "campaign.catBattleHelp" : isPond ? "campaign.pondBattleHelp" : isFair ? "campaign.fairBattleHelp" : isPlant ? "campaign.plantBattleHelp" : isCargo ? "campaign.cargoBattleHelp" : isTower ? "campaign.towerBattleHelp" : isCore ? "campaign.coreBattleHelp" : isFactory ? "campaign.factoryBattleHelp" : "campaign.battleHelp";
+  root.innerHTML = `<main class="game-shell campaign-battle ${isForest ? "campaign-battle-forest" : ""} ${isQuarry ? "campaign-battle-quarry" : ""} ${isKraken ? "campaign-battle-kraken" : ""} ${isPier ? "campaign-battle-pier" : ""} ${isCat ? "campaign-battle-cat" : ""} ${isPond ? "campaign-battle-pond" : ""} ${isFair ? "campaign-battle-fair" : ""} ${isPlant ? "campaign-battle-plant" : ""} ${isCargo ? "campaign-battle-cargo" : ""} ${isTower ? "campaign-battle-tower" : ""} ${isCore ? "campaign-battle-core" : ""} ${isFactory ? "campaign-battle-factory" : ""} match-live">
     <header class="game-header campaign-game-header">${brand()}${settingsMenu()}<div class="campaign-game-name"><span>${stageNumber}</span><b>${text(titleKey)}</b></div><button class="campaign-phase-back" id="campaign-battle-back" type="button">← ${text(backKey)}</button></header>
     <section class="game-layout">
       <div class="arena-wrap campaign-port-arena"><canvas width="520" height="440" ${attr("aria-label", "match.arena")}></canvas><div class="corner-mark top-left"></div><div class="corner-mark bottom-right"></div></div>
-      <aside class="match-sidebar campaign-battle-sidebar"><div class="panel-title"><span>${text(sideTitle)}</span><b id="campaign-bot-count">${isForest ? FOREST_INSECTS.length : isQuarry ? QUARRY_GOLEMS.length : isKraken ? KRAKEN_MAX_HP : isPier ? PIER_EELS.length : isCat ? CAT_LINES.length : isPond ? POND_FISH.length : isPlant ? `0/${GENERATORS.length}` : isCargo ? `0/${PROOFS.length}` : 3}</b></div><div class="campaign-opponent-list">${sidebarRows}</div><div class="campaign-battle-note"><b>${isForest ? "🌲" : isQuarry ? "⚡" : isKraken ? "🐙" : isPier ? "🎣" : isCat ? "🐈" : isPond ? "🐟" : isPlant ? "🏭" : isCargo ? "📦" : "⚓"}</b><span>${text(helpKey)}</span></div></aside>
+      <aside class="match-sidebar campaign-battle-sidebar"><div class="panel-title"><span>${text(sideTitle)}</span><b id="campaign-bot-count">${isForest ? FOREST_INSECTS.length : isQuarry ? QUARRY_GOLEMS.length : isKraken ? KRAKEN_MAX_HP : isPier ? PIER_EELS.length : isCat ? CAT_LINES.length : isPond ? POND_FISH.length : isFair ? `0/${STALLS.length}` : isPlant ? `0/${GENERATORS.length}` : isCargo ? `0/${PROOFS.length}` : isTower ? `1/${TOWER_FLOORS.length}` : isCore || isFactory ? "1/3" : 3}</b></div><div class="campaign-opponent-list">${sidebarRows}</div><div class="campaign-battle-note"><b>${isForest ? "🌲" : isQuarry ? "⚡" : isKraken ? "🐙" : isPier ? "🎣" : isCat ? "🐈" : isPond ? "🐟" : isFair ? "🏮" : isPlant ? "🏭" : isCargo ? "📦" : isTower ? "🏛️" : isCore ? "🌩️" : isFactory ? "🤖" : "⚓"}</b><span>${text(helpKey)}</span></div></aside>
     </section>
     <div class="touch-controls campaign-battle-touch" ${attr("aria-label", "controls.touch")}><div class="dpad"><button data-action="up" ${attr("aria-label", "controls.up")}>↑</button><button data-action="left" ${attr("aria-label", "controls.left")}>←</button><button data-action="down" ${attr("aria-label", "controls.down")}>↓</button><button data-action="right" ${attr("aria-label", "controls.right")}>→</button></div><button class="bomb-button" data-action="drop" ${attr("aria-label", "controls.drop")}>${text("controls.bomb")}</button></div>
     <section id="campaign-phase-result" class="campaign-phase-result" role="status" aria-live="assertive" hidden><div><i>✦</i><h2 id="campaign-phase-result-title"></h2><p id="campaign-phase-result-copy"></p><button id="campaign-phase-result-back" type="button">${text(backKey)}</button></div></section>
@@ -238,7 +368,7 @@ export function startCampaignBattle(root, onReturn, { stageId = "port" } = {}) {
       renderGame(canvas, snapshot(state));
       return;
     }
-    const stageView = forest ? { forestStage: forest.view() } : quarry ? { quarryStage: quarry.view() } : pier ? { pierStage: pier.view() } : catRescue ? { catStage: catRescue.view() } : pond ? { pondStage: pond.view() } : plant ? { plantStage: plant.view() } : cargo ? { cargoStage: cargo.view() } : { krakenStage: kraken.view() };
+    const stageView = forest ? { forestStage: forest.view() } : quarry ? { quarryStage: quarry.view() } : pier ? { pierStage: pier.view() } : catRescue ? { catStage: catRescue.view() } : pond ? { pondStage: pond.view() } : fair ? { fairStage: fair.view() } : plant ? { plantStage: plant.view() } : cargo ? { cargoStage: cargo.view() } : tower ? { towerStage: tower.view() } : core ? { coreStage: core.view() } : factory ? { factoryStage: factory.view() } : { krakenStage: kraken.view() };
     renderGame(canvas, { ...snapshot(state), ...stageView });
     arcade.drawOverlay(canvas.getContext("2d"), canvas.width, canvas.height, now / 1000);
   };
@@ -261,7 +391,7 @@ export function startCampaignBattle(root, onReturn, { stageId = "port" } = {}) {
     if (outcome === "defeat") {
       if (!arcade) playDeathSound();
       resultTitle.textContent = t("campaign.phaseDefeat");
-      resultCopy.textContent = t(isPier ? "campaign.pierReturning" : isCat ? "campaign.catReturning" : isPond ? "campaign.pondReturning" : isPlant ? "campaign.plantReturning" : isCargo ? "campaign.cargoReturning" : "campaign.phaseReturning");
+      resultCopy.textContent = t(isPier ? "campaign.pierReturning" : isCat ? "campaign.catReturning" : isPond ? "campaign.pondReturning" : isFair ? "campaign.fairReturning" : isPlant ? "campaign.plantReturning" : isCargo ? "campaign.cargoReturning" : isTower ? "campaign.towerReturning" : isCore ? "campaign.coreReturning" : isFactory ? "campaign.factoryReturning" : "campaign.phaseReturning");
       root.querySelector("#campaign-phase-result-back").hidden = true;
       returnTimer = window.setTimeout(returnToIsland, 1900);
     } else {
@@ -288,6 +418,13 @@ export function startCampaignBattle(root, onReturn, { stageId = "port" } = {}) {
           showArcadeReward(pondRewardMarkup({ coins, reward }), coins ? "campaign.guardRewardMessage" : "campaign.guardReplayMessage", { coins: coins || reward });
           return;
         }
+        if (isFair) {
+          const coins = completeCityQuest(FAIR_QUEST);
+          const { reward } = questById(FAIR_QUEST);
+          result.hidden = true;
+          showArcadeReward(fairRewardMarkup({ coins, reward }), coins ? "campaign.vendorRewardMessage" : "campaign.vendorReplayMessage", { coins: coins || reward });
+          return;
+        }
         if (isPlant) {
           const coins = completeCityQuest(PLANT_QUEST);
           const { reward } = questById(PLANT_QUEST);
@@ -300,6 +437,27 @@ export function startCampaignBattle(root, onReturn, { stageId = "port" } = {}) {
           const { reward } = questById(CARGO_QUEST);
           result.hidden = true;
           showArcadeReward(cargoRewardMarkup({ coins, reward }), coins ? "campaign.crowRewardMessage" : "campaign.crowReplayMessage", { coins: coins || reward });
+          return;
+        }
+        if (isTower) {
+          const coins = completeCityQuest(TOWER_QUEST);
+          const { reward } = questById(TOWER_QUEST);
+          result.hidden = true;
+          showArcadeReward(towerRewardMarkup({ coins, reward }), coins ? "campaign.doorRewardMessage" : "campaign.doorReplayMessage", { coins: coins || reward });
+          return;
+        }
+        if (isCore) {
+          const coins = completeCityQuest(CORE_QUEST);
+          const { reward } = questById(CORE_QUEST);
+          result.hidden = true;
+          showArcadeReward(coreRewardMarkup({ coins, reward }), coins ? "campaign.coreRewardMessage" : "campaign.coreReplayMessage", { coins: coins || reward });
+          return;
+        }
+        if (isFactory) {
+          const coins = completeCityQuest(FACTORY_QUEST);
+          const { reward } = questById(FACTORY_QUEST);
+          result.hidden = true;
+          showArcadeReward(factoryRewardMarkup({ coins, reward }), coins ? "campaign.ninaRewardMessage" : "campaign.ninaReplayMessage", { coins: coins || reward });
           return;
         }
         const firstClear = isForest ? completeForestChallenge() : isQuarry ? completeQuarryChallenge() : isKraken ? completeKrakenChallenge() : completeFirstPortChallenge();
@@ -428,6 +586,84 @@ export function startCampaignBattle(root, onReturn, { stageId = "port" } = {}) {
   };
 
   const updateBots = () => {
+    if (factory) {
+      const { act, machines, tanksLeft, foes, allyCount, boss, gate, known } = factory;
+      botCount.textContent = `${act + 1}/3`;
+      for (const [index, id, value] of [[0, "line", act > 0 || gate ? t("campaign.towerFloorFree") : `${machines.filter((machine) => machine.hp <= 0).length}/${MACHINES.length}`], [1, "press", act < 1 ? t("campaign.pondBossHidden") : act > 1 ? t("campaign.towerFloorFree") : `${TANKS_TOTAL - tanksLeft}/${TANKS_TOTAL}`]]) {
+        const row = root.querySelector(`#campaign-factory-${id}`);
+        row.classList.toggle("is-free", act > index || (index === 0 && gate));
+        row.classList.toggle("is-here", act === index && !(index === 0 && gate));
+        row.querySelector("span").textContent = value;
+      }
+      const alive = (type) => foes.filter((foe) => foe.alive && foe.type === type).length;
+      for (const [id, count] of [["allies", allyCount], ["scouts", alive("scout")], ["gunners", alive("gunner")], ["tanks", alive("tank")]]) {
+        const row = root.querySelector(`#campaign-${id}`);
+        row.classList.toggle("dead", !count);
+        row.querySelector("span").textContent = `×${count}`;
+      }
+      const row = root.querySelector("#campaign-queen-row");
+      // Revelada, o vulto da lista vira o retrato da Rainha.
+      if (known && !row.querySelector("img")) {
+        row.classList.add("campaign-insect", "campaign-tower-count");
+        row.querySelector("i").outerHTML = `<img alt="" src="${factoryIconCanvas("queen").toDataURL()}">`;
+      }
+      row.classList.toggle("is-known", known);
+      row.classList.toggle("dead", boss.hp <= 0);
+      row.querySelector("b").textContent = t(known ? "campaign.factoryBossShort" : "campaign.factoryBossUnknown");
+      row.querySelector("span").textContent = !known ? t("campaign.pondBossHidden") : boss.hp > 0 ? t("campaign.krakenHp", { hp: boss.hp, max: QUEEN_HP }) : t("campaign.krakenOut");
+      return;
+    }
+    if (core) {
+      const { act, circuits, leeches, foes, suit, boss, hatch } = core;
+      const grounded = circuits.filter((circuit) => circuit.state === "done").length, dead = leeches.filter((leech) => leech.hp <= 0).length;
+      botCount.textContent = `${act + 1}/3`;
+      for (const [index, id, value] of [[0, "square", act > 0 || hatch ? t("campaign.towerFloorFree") : `${grounded}/${CIRCUITS.length}`], [1, "heart", act < 1 ? t("campaign.pondBossHidden") : act > 1 ? t("campaign.towerFloorFree") : `${dead}/${LEECHES.length}`]]) {
+        const row = root.querySelector(`#campaign-core-${id}`);
+        row.classList.toggle("is-free", act > index || (index === 0 && hatch));
+        row.classList.toggle("is-here", act === index && !(index === 0 && hatch));
+        row.querySelector("span").textContent = value;
+      }
+      for (const [id, type] of [["wisps", "wisp"], ["saboteurs", "saboteur"]]) {
+        const row = root.querySelector(`#campaign-${id}`), alive = foes.filter((foe) => foe.alive && foe.type === type).length;
+        row.classList.toggle("dead", !alive);
+        row.querySelector("span").textContent = `×${alive}`;
+      }
+      const suitRow = root.querySelector("#campaign-suit");
+      suitRow.classList.toggle("dead", !suit);
+      suitRow.querySelector("span").textContent = t(suit ? "campaign.coreSuitOn" : "campaign.coreSuitOff");
+      const row = root.querySelector("#campaign-overloader-row"), known = act > 1;
+      // Revelado, o vulto da lista vira o retrato do Sobrecarregador.
+      if (known && !row.querySelector("img")) {
+        row.classList.add("campaign-insect", "campaign-tower-count");
+        row.querySelector("i").outerHTML = `<img alt="" src="${coreIconCanvas("boss").toDataURL()}">`;
+      }
+      row.classList.toggle("is-known", known);
+      row.classList.toggle("dead", boss.hp <= 0);
+      row.querySelector("b").textContent = t(known ? "campaign.coreBossShort" : "campaign.coreBossUnknown");
+      row.querySelector("span").textContent = !known ? t("campaign.pondBossHidden") : boss.hp > 0 ? t("campaign.krakenHp", { hp: boss.hp, max: CORE_BOSS_HP }) : t("campaign.krakenOut");
+      return;
+    }
+    if (tower) {
+      const { floor, cleared, remaining, freed, boss, phase } = tower;
+      botCount.textContent = `${floor + 1}/${TOWER_FLOORS.length}`;
+      TOWER_FLOORS.forEach((entry, index) => {
+        const row = root.querySelector(`#campaign-floor-${index + 1}`);
+        const done = index < floor || (index === floor && (cleared || phase === "secured"));
+        row.classList.toggle("is-free", done);
+        row.classList.toggle("is-here", index === floor && !done);
+        row.querySelector("span").textContent = t(done ? "campaign.towerFloorFree" : index === floor ? "campaign.towerFloorHere" : "campaign.towerFloorTaken");
+      });
+      const goonRow = root.querySelector("#campaign-goons");
+      goonRow.classList.toggle("dead", !remaining);
+      goonRow.querySelector("span").textContent = `×${remaining}`;
+      root.querySelector("#campaign-hostages span").textContent = `${freed}/${HOSTAGES_TOTAL}`;
+      const row = root.querySelector("#campaign-hand-row"), known = Boolean(TOWER_FLOORS[floor].boss);
+      row.classList.toggle("is-known", known);
+      row.classList.toggle("dead", boss.hp <= 0);
+      row.querySelector("b").textContent = t(known ? "campaign.towerBossName" : "campaign.towerBossUnknown");
+      row.querySelector("span").textContent = !known ? t("campaign.pondBossHidden") : boss.hp > 0 ? t("campaign.krakenHp", { hp: boss.hp, max: BOSS_HP }) : t("campaign.krakenOut");
+      return;
+    }
     if (cargo) {
       const { proofs, containers, watchers, robots, boss, act, landed } = cargo;
       botCount.textContent = `${proofs}/${PROOFS.length}`;
@@ -493,6 +729,22 @@ export function startCampaignBattle(root, onReturn, { stageId = "port" } = {}) {
       row.classList.toggle("is-free", boss.hp <= 0);
       row.querySelector("b").textContent = t(known ? "campaign.pondBossName" : "campaign.pondBossUnknown");
       row.querySelector("span").textContent = !known ? t("campaign.pondBossHidden") : boss.hp > 0 ? t("campaign.krakenHp", { hp: boss.hp, max: CATFISH_HP }) : t("campaign.fishSaved");
+      return;
+    }
+    if (fair) {
+      const { stalls, boss, act, phase } = fair.view();
+      botCount.textContent = act === 1 ? `${stalls.filter((stall) => stall.state === "fixed").length}/${stalls.length}` : String(boss.hp);
+      stalls.forEach((stall, index) => {
+        const row = root.querySelector(`#campaign-opponent-${index + 1}`);
+        row.classList.toggle("is-free", stall.state === "fixed");
+        row.classList.toggle("is-hot", stall.state === "hot");
+        row.querySelector("span").textContent = t(stall.state === "fixed" ? "campaign.stallFixed" : stall.state === "hot" ? "campaign.stallHot" : ["warn", "pulse"].includes(stall.state) ? "campaign.stallCharging" : "campaign.stallShorted");
+      });
+      const row = root.querySelector("#campaign-tangle-row"), known = act === 2 || phase === "tangle";
+      row.classList.toggle("is-known", known);
+      row.classList.toggle("is-free", boss.hp <= 0);
+      row.querySelector("b").textContent = t(known ? "campaign.fairBossName" : "campaign.fairBossUnknown");
+      row.querySelector("span").textContent = !known ? t("campaign.pondBossHidden") : boss.hp > 0 ? t("campaign.krakenHp", { hp: boss.hp, max: TANGLE_HP }) : t("campaign.krakenOut");
       return;
     }
     if (catRescue) {

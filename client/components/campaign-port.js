@@ -2,13 +2,14 @@ import { attr, text } from "../i18n/index.js";
 import { PIXEL_ICONS, pixelSvg } from "./pixel-icons.js";
 import { settingsMenu } from "../settings-menu.js";
 import { brand } from "./brand.js";
+import { shipPortHref } from "../ship-art.js";
 
 // Pontos do casco onde o scanner da mochila encontra sinais de peças (em % da imagem).
 const SHIP_HOTSPOTS = [
-  { x: 60, y: 74 },
-  { x: 57, y: 44 },
-  { x: 51, y: 12 },
-  { x: 31, y: 23 },
+  { x: 67, y: 72 },
+  { x: 26, y: 58 },
+  { x: 58, y: 44 },
+  { x: 38, y: 21 },
 ];
 
 function shipHotspots(partsFound) {
@@ -46,15 +47,15 @@ export function campaignPortMarkup({ hasBackpack = false, partsFound = 0, hasCap
       <div class="port-hub-heading"><span>01 · ${text("campaign.portLocation")}</span><h1>${text("campaign.harborTitle")}</h1><p>${text("campaign.harborSubtitle")}</p></div>
       <div class="port-hub-layout">
         <div id="port-ship-scene" class="port-hub-ship-scene" ${attr("aria-label", shipAlt)}>
-          <div class="port-hub-water" aria-hidden="true"></div>
+          <canvas class="port-hub-view" id="port-hub-view" width="480" height="270" aria-hidden="true"></canvas>
           <div class="port-ship-frame">
-            <img src="${shipRepaired ? "/raivolt-repaired-ship.png" : "/raivolt-broken-ship.png"}" ${attr("alt", shipAlt)} />
+            <img src="${shipPortHref(!shipRepaired)}" ${attr("alt", shipAlt)} />
             <div class="ship-scan-grid" aria-hidden="true"></div>
             <div class="ship-scan-beam" aria-hidden="true"></div>
             <div class="ship-repair-flash" aria-hidden="true"></div>
             ${shipRepaired ? "" : shipHotspots(partsFound)}
           </div>
-          ${hasCaptain ? `<div class="port-captain" role="img" ${attr("aria-label", "campaign.captainAlt")}><p class="port-captain-bubble"><b>${text("campaign.captainName")}</b>${text(captainLine)}</p><canvas id="port-captain-canvas" width="48" height="42"></canvas></div>` : ""}
+          ${hasCaptain ? `<div class="port-captain" role="img" ${attr("aria-label", "campaign.captainAlt")}><p class="port-captain-bubble"><b>${text("campaign.captainName")}</b>${text(captainLine)}</p><canvas id="port-captain-canvas" width="64" height="74"></canvas></div>` : ""}
           <span class="port-hub-marker">${pixelSvg(PIXEL_ICONS.hologram)} <b id="ship-scan-status" aria-live="polite">${shipTitle}</b></span>
         </div>
         <aside class="port-repair-panel">

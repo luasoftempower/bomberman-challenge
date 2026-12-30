@@ -1,44 +1,42 @@
-// Arte de Nébula-7, a ilha da campanha, com o mesmo traço de Ampéria (city-art.js):
-// 1 pixel da arte = 1 unidade do mapa, a mesma paleta, luz de cima à esquerda, contorno
-// azul-marinho e a mesma noite neon. O que muda é o lugar: praia, coqueiros, bosque e pedreira.
-import { pixelEllipse } from "./kraken-art.js";
-import { CITY_BRUSH, CITY_PALETTE as P, citySprite } from "./city-art.js";
+// Arte de Nébula-7, a ilha da campanha, com o mesmo pincel de Ampéria (sculpt.js e land-art.js):
+// 1 pixel da arte = 1 unidade do mapa, luz de cima à esquerda, contorno escuro e a mesma noite neon.
+// O que muda é o lugar: praia, coqueiros, bosque e pedreira. Colisões e lugares ficam em island-map.js.
+import { boltMark, door, porthole, win } from "./build-art.js";
+import { citySprite, drawCrate, drawPier } from "./city-art.js";
 import { TILE } from "./city-map.js";
+import { PALM, PAVING, PINE, TREE, copyCanvas, glow, lightPool, makeCanvas, nightGrade, paintMeadow, paintPond, palm, pavingTexture, pine, rect, seaTexture, seaWall, spread, spriteHrefs, tree } from "./land-art.js";
+import { plankFloor } from "./props.js";
 import { ROCK_FIELD_BOUNDS, ROCK_FIELD_ROCKS, drawRockGround, drawRockSprite } from "./rocks-art.js";
 import {
   FISHING_DOCK, ISLAND_BOULDERS, ISLAND_HEIGHT, ISLAND_LAGOON, ISLAND_PROPS, ISLAND_TRAILS, ISLAND_WIDTH,
   PORT_PIER, PORT_PLAZA, ISLAND_BUILDINGS, onDeck, onPortStone, sandWidth, shoreDistance, smoothNoise, trailDistance,
 } from "./island-map.js";
-
-const { OUT, rect, hash, shadeA, outlined, bevel, led, makeCanvas, copyCanvas, nightGrade, lightPool, spriteHrefs, drawWater, drawTree, drawWalkTile, drawPier, drawCrate, boltIcon } = CITY_BRUSH;
+import { INK, R, hash, noise, rgb, sculpt } from "./sculpt.js";
 
 const W = ISLAND_WIDTH, H = ISLAND_HEIGHT;
-const SAND = ["#a9814f", "#cda669", "#e2c385", "#efd8a2", "#fbedc6"];
-const EARTH = ["#6e4f35", "#957049", "#b48d5e", "#cba878", "#e2c597"];
-// Pinheiros azulados: a mata do continente, um tom mais fria.
-const PINE = ["#0f2f38", "#174652", "#1f6063", "#2f7f76", "#55a68c", "#a4dcb4"];
-const OAK = ["#133a30", "#1d5238", "#27703f", "#3a8a4a", "#5cae5c", "#9ad884"];
-
-const rgb = (hex) => [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
 
 // ------------------------------------------------------------------ litoral
 
 const STEP = 4;
-let shoreGrid = null;
-/** A distância até o litoral numa malha de 4 em 4 (o miolo de cada célula é interpolado). */
-function shoreAt() {
+const grids = new Map();
+/** Uma distância medida numa malha de 4 em 4 (o miolo de cada célula é interpolado). */
+function gridOf(key, measure) {
   const columns = Math.ceil(W / STEP) + 2, rows = Math.ceil(H / STEP) + 2;
-  if (!shoreGrid) {
-    shoreGrid = new Float32Array(columns * rows);
-    for (let row = 0; row < rows; row += 1) for (let column = 0; column < columns; column += 1) shoreGrid[row * columns + column] = shoreDistance(column * STEP, row * STEP);
+  if (!grids.has(key)) {
+    const made = new Float32Array(columns * rows);
+    for (let row = 0; row < rows; row += 1) for (let column = 0; column < columns; column += 1) made[row * columns + column] = measure(column * STEP, row * STEP);
+    grids.set(key, made);
   }
+  const grid = grids.get(key);
   return (x, y) => {
     const cx = x / STEP, cy = y / STEP;
     const column = Math.floor(cx), row = Math.floor(cy), fx = cx - column, fy = cy - row;
     const i = row * columns + column;
-    return (shoreGrid[i] * (1 - fx) + shoreGrid[i + 1] * fx) * (1 - fy) + (shoreGrid[i + columns] * (1 - fx) + shoreGrid[i + columns + 1] * fx) * fy;
+    return (grid[i] * (1 - fx) + grid[i + 1] * fx) * (1 - fy) + (grid[i + columns] * (1 - fx) + grid[i + columns + 1] * fx) * fy;
   };
 }
+/** A distância até o litoral. */
+const shoreAt = () => gridOf("shore", shoreDistance);
 
 /** Pinta pixel a pixel: `pick(x, y)` devolve a cor ([r, g, b]) ou null para deixar como está. */
 function paintPixels(c, pick) {
@@ -55,205 +53,146 @@ function paintPixels(c, pick) {
   c.putImageData(image, 0, 0);
 }
 
-function drawGrassField() {
-  const { canvas, context: c } = makeCanvas(W, H);
-  const g = P.grass;
-  rect(c, g[3], 0, 0, W, H);
-  for (let i = 0; i < 300; i += 1) pixelEllipse(c, hash(i, 1) * W, hash(i, 2) * H, 18 + hash(i, 3) * 36, 9 + hash(i, 4) * 16, i % 3 ? g[2] : g[4], 2);
-  // O chão do bosque fica na sombra das copas.
-  for (let i = 0; i < 90; i += 1) pixelEllipse(c, 620 + hash(i, 11) * 680, 880 + hash(i, 12) * 340, 30 + hash(i, 13) * 40, 14 + hash(i, 14) * 18, i % 4 ? g[2] : g[1], 2);
-  for (let y = 0; y < H; y += 4) {
-    for (let x = 0; x < W; x += 4) {
-      const v = hash(x, y);
-      if (v < 0.09) { rect(c, g[1], x, y + 1, 1, 3); rect(c, g[1], x + 2, y, 1, 4); rect(c, g[4], x + 1, y + 1, 1, 1); }
-      else if (v > 0.95) { rect(c, g[5], x + 1, y, 1, 2); rect(c, g[4], x + 2, y + 1, 1, 2); }
-      if (v > 0.9968) {
-        const ramp = [P.white, P.yellow, P.magenta, P.cyan][Math.floor(hash(y, x) * 4)];
-        for (const [dx, dy] of [[0, -2], [-2, 0], [2, 0], [0, 2]]) rect(c, ramp[3], x + dx, y + dy, 2, 2);
-        rect(c, P.yellow[3], x, y, 2, 2);
-      }
-    }
-  }
-  return c.getImageData(0, 0, W, H).data;
-}
+const pixelsOf = (canvas) => canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
+const steps = (ramp) => ramp.map((color) => rgb(color));
 
 /** Mar raso, areia, gramado e trilhas, nesta ordem, cada faixa com a borda desenhada. */
 function drawLand(c) {
-  const shore = shoreAt();
-  const grass = drawGrassField();
-  const water = P.water.map(rgb), sand = SAND.map(rgb), earth = EARTH.map(rgb), green = P.grass.map(rgb);
-  const mixed = [0, 0, 0];
+  const shore = shoreAt(), path = gridOf("trail", trailDistance), field = makeCanvas(W, H), out = [0, 0, 0];
+  paintMeadow(field.context, 0, 0, W, H, { seed: 5 });
+  // O chão do bosque fica na sombra das copas, coberto de folhas.
+  field.context.save(); field.context.globalAlpha = 0.5;
+  for (let i = 0; i < 90; i += 1) field.context.drawImage(sculpt(`wood-shade:${i % 4}`, 120, 64, (s) => s.shape(0, 0, 120, 64, (x, y) => ((x - 60) / 58) ** 2 + ((y - 32) / 30) ** 2 < 0.6 + noise(x / 9, y / 7, i % 4) * 0.4, (x, y) => 0.3 + (noise(x / 3, y / 2, 4) - 0.5) * 0.5, R.pine, { out: null })).canvas(), 580 + hash(i, 11) * 680, 850 + hash(i, 12) * 330);
+  field.context.restore();
+  for (let i = 0; i < 260; i += 1) { const x = 600 + hash(i, 21) * 720, y = 870 + hash(i, 22) * 360; rect(field.context, R.bark[0], x, y + 1, 4, 1); rect(field.context, [R.copper[4], R.gold[3], R.leaf[4]][i % 3], x, y, 3, 1); }
+  const meadow = field.context.getImageData(0, 0, W, H).data, water = pixelsOf(seaTexture()), sand = steps(R.sand), bark = steps(R.bark), green = steps(R.grass), foam = rgb(R.water[5]), shoal = [96, 224, 220];
   paintPixels(c, (x, y) => {
     const d = shore(x, y);
-    if (d > 84) return null;
+    if (d > 96) return null;
     if (d > 0) {
-      // Fundo claro perto da praia, em três degraus.
-      const v = hash(x >> 3, y);
-      if (d < 3) return water[5];
-      if (d < 26) return v > 0.985 ? water[5] : water[4];
-      if (d < 30) return water[3];
-      if (d < 54) return v > 0.985 ? water[4] : water[3];
-      if (d < 57 || (d < 84 && v > 0.93)) return water[3];
-      return null;
+      // Fundo claro perto da praia, em degraus de borda ondulada, com o brilho das ondas.
+      const wave = d + (noise(x / 13, y / 9, 6) - 0.5) * 12, k = wave < 16 ? 0.72 : wave < 38 ? 0.52 : wave < 62 ? 0.32 : 0.15, i = ((y % 384) * 384 + (x % 384)) * 4;
+      if (d < 2.4) return foam;
+      if (wave > 92) return null;
+      for (let q = 0; q < 3; q += 1) out[q] = water[i + q] + (shoal[q] - water[i + q]) * k;
+      if (d < 30 && noise(x / 9, y / 5, 12) > 0.8) for (let q = 0; q < 3; q += 1) out[q] = out[q] * 0.7 + sand[4][q] * 0.3;
+      return out;
     }
-    const inland = -d - sandWidth(x, y);
+    const ragged = (noise(x / 5, y / 5, 9) - 0.5) * 9 + (noise(x / 2.2, y / 3, 4) - 0.5) * 4, inland = -d - sandWidth(x, y) + ragged;
     if (inland < 0) {
-      if (d > -10) return d > -2 ? sand[1] : sand[0]; // areia molhada
-      if (d > -13) return sand[1];
-      if (inland > -4) return sand[1]; // sombra do barranco de grama
-      const v = hash(x, y);
-      if (v > 0.994) return sand[4];
-      if (v < 0.012) return sand[1];
-      return Math.sin(y / 5 + Math.sin(x / 26) * 2.2) > 0.93 && hash(x >> 4, y >> 2) > 0.45 ? sand[2] : smoothNoise(x, y, 60) > 0.55 ? sand[3] : sand[2];
+      const damp = d > -13 + (noise(x / 8, y / 8, 2) - 0.5) * 5, ripple = Math.sin(y / 3.4 + noise(x / 24, y / 16, 3) * 9), v = hash(x, y);
+      if (inland > -5) return bark[inland > -2 ? 1 : 2]; // barranco de terra debaixo da grama
+      if (inland > -9) return sand[1];
+      let l = 0.66 + (noise(x / 26, y / 18, 7) - 0.5) * 0.26 + (ripple > 0.82 ? 0.12 : ripple < -0.86 ? -0.11 : 0) + (v > 0.985 ? 0.22 : v < 0.03 ? -0.17 : 0);
+      if (damp) l -= d > -4 ? 0.36 : 0.24;
+      return sand[Math.max(0, Math.min(5, Math.floor(l * 6)))];
     }
-    if (inland < 2) return green[0];
-    if (inland < 5) return green[1];
-    const trail = inland > 8 && !onPortStone(x, y, 2) ? trailDistance(x, y) : 1;
+    if (inland < 1.4) return green[0];
+    if (inland < 4) return green[4];
+    const trail = inland > 8 && !onPortStone(x, y, 2) ? path(x, y) + (noise(x / 3, y / 3, 5) - 0.5) * 6 : 1;
     if (trail < 0) {
-      if (trail > -2) return green[1];
-      if (trail > -4.5) return earth[1];
-      const v = hash(x, y);
-      if (v > 0.99) return earth[4];
-      if (v < 0.014) return earth[1];
-      return smoothNoise(x, y, 18) > 0.62 ? earth[2] : earth[3];
+      if (trail > -1.6) return green[0];
+      if (trail > -4) return bark[1];
+      const track = Math.sin(noise(x / 40, y / 40, 2) * 6), v = hash(x, y), pebble = noise(x / 3.2, y / 2.6, 15);
+      const l = 0.6 + (noise(x / 14, y / 10, 8) - 0.5) * 0.34 + track * 0.03 + (trail > -8 ? -0.12 : 0) + (pebble > 0.82 ? 0.22 : pebble > 0.78 ? -0.2 : 0) + (v > 0.97 ? 0.1 : v < 0.04 ? -0.12 : 0);
+      return steps(EARTH)[Math.max(0, Math.min(5, Math.floor(l * 6)))];
     }
-    if (inland < 7) return green[4];
     const i = (y * W + x) * 4;
-    mixed[0] = grass[i]; mixed[1] = grass[i + 1]; mixed[2] = grass[i + 2];
-    return mixed;
+    out[0] = meadow[i]; out[1] = meadow[i + 1]; out[2] = meadow[i + 2];
+    return out;
   });
-  // Conchas, estrelas-do-mar e tufos na areia.
-  for (let i = 0; i < 700; i += 1) {
-    const x = Math.round(hash(i, 31) * W), y = Math.round(hash(i, 32) * H);
-    const d = shoreDistance(x, y);
-    if (d > -18 || -d > sandWidth(x, y) - 10 || onPortStone(x, y, 8)) continue;
-    const kind = i % 5;
-    if (kind < 2) { rect(c, SAND[0], x, y + 2, 4, 1); rect(c, P.white[4], x, y, 3, 2); rect(c, P.magenta[4], x + 1, y, 1, 1); }
-    else if (kind === 2) { rect(c, P.orange[2], x - 2, y, 7, 2); rect(c, P.orange[2], x, y - 2, 3, 6); rect(c, P.orange[4], x + 1, y, 1, 1); }
-    else for (const dx of [0, 3, 6]) { rect(c, P.grass[2], x + dx, y - (dx === 3 ? 5 : 3), 1, dx === 3 ? 6 : 4); rect(c, P.grass[4], x + dx + 1, y - 2, 1, 2); }
+  // Conchas, estrelas-do-mar, algas e tufos na areia.
+  for (let i = 0; i < 900; i += 1) {
+    const x = Math.round(hash(i, 31) * W), y = Math.round(hash(i, 32) * H), d = shoreDistance(x, y);
+    if (d > -18 || -d > sandWidth(x, y) - 12 || onPortStone(x, y, 8)) continue;
+    beachThing(i % 6).draw(c, x - 8, y - 8);
   }
 }
+const EARTH = ["#4e2a38", "#784a48", "#a06e58", "#c4946c", "#e2ba88", "#f8deac"];
+const beachThing = (kind) => sculpt(`beach:${kind}`, 17, 15, (s) => {
+  if (kind === 0) { s.ball(8, 9, 5, 4, R.cream); for (const x of [5, 8, 11]) s.line(8, 12, x, 6, R.pink[3]); }
+  else if (kind === 1) { for (let i = 0; i < 5; i += 1) { const a = i * 1.257 - 1.57; s.limb(8, 8, 2, 8 + Math.cos(a) * 5, 8 + Math.sin(a) * 4.6, 1.2, R.copper); } s.px(8, 8, R.gold[5]).px(6, 6, R.gold[4]); }
+  else if (kind === 2) { s.rock(6, 9, 4.6, 3.4, R.stone, { seed: 2 }); s.rock(12, 11, 2.8, 2.2, R.stone, { seed: 5 }); }
+  else if (kind === 3) { s.path([[3, 12], [5, 9], [4, 6], [7, 4]], R.moss[1]).path([[7, 13], [8, 9], [11, 7], [10, 3]], R.moss[3]); }
+  else if (kind === 4) s.limb(2, 10, 1.6, 14, 6, 1.4, R.wood);
+  else for (let i = 0; i < 6; i += 1) s.line(8, 13, 3 + i * 2, 3 + (i % 2) * 3, i % 2 ? R.grass[4] : R.grass[2]);
+});
 
-/** Placas de luz ao longo das trilhas, como as dos jardins de Ampéria. */
-function drawTrailPlates(c) {
+/** Lajes no caminho, com um cristal de luz no meio. */
+const trailSlab = (k) => sculpt(`trail-slab:${k}`, 34, 20, (s) => { for (let y = 12; y < 18; y += 1) s.rect(6 + (y - 12), y, 24 - (y - 12) * 2, 1, "rgba(20,8,48,.3)"); s.rock(17, 9, 14, 6.6, PAVING, { seed: k + 3, facets: 5, rough: 0.14 }); s.ball(17, 9, 3.4, 2.4, R.cyan); });
+function drawTrailPlates(c, n) {
   for (const trail of ISLAND_TRAILS) {
     for (let i = 1; i < trail.length; i += 1) {
       const [x1, y1] = trail[i - 1], [x2, y2] = trail[i];
       const count = Math.max(1, Math.round(Math.hypot(x2 - x1, y2 - y1) / 58));
       for (let k = 0; k < count; k += 1) {
-        const t = (k + 0.5) / count;
-        const x = Math.round(x1 + (x2 - x1) * t), y = Math.round(y1 + (y2 - y1) * t);
-        if (onPortStone(x, y, 10)) continue;
-        pixelEllipse(c, x, y, 9, 4, OUT, 1);
-        pixelEllipse(c, x, y, 8, 3, P.white[2], 1);
-        rect(c, P.white[4], x - 5, y - 2, 8, 1);
-        rect(c, P.cyan[3], x - 1, y + 1, 3, 1);
+        const t = (k + 0.5) / count, x = Math.round(x1 + (x2 - x1) * t), y = Math.round(y1 + (y2 - y1) * t);
+        if (onPortStone(x, y, 14)) continue;
+        trailSlab(k % 4).draw(c, x - 17, y - 9); glow(n, R.cyan[3], 7, (g) => rect(g, R.cyan[4], x - 2, y - 1, 4, 2));
       }
     }
   }
 }
 
-function drawLagoon(c) {
-  const { x, y, rx, ry } = ISLAND_LAGOON;
-  pixelEllipse(c, x, y, rx + 13, ry + 10, P.grass[1], 1);
-  pixelEllipse(c, x, y, rx + 11, ry + 9, SAND[1], 1);
-  pixelEllipse(c, x - 1, y - 1, rx + 8, ry + 6, SAND[3], 1);
-  pixelEllipse(c, x, y, rx + 1, ry + 1, OUT, 1);
-  pixelEllipse(c, x, y, rx, ry, P.water[1], 1);
-  pixelEllipse(c, x - 4, y + 3, rx - 8, ry - 6, P.water[2], 1);
-  pixelEllipse(c, x - 8, y + 4, rx - 32, ry - 18, P.water[3], 1);
-  for (let i = 0; i < 11; i += 1) rect(c, P.water[5], x - 66 + i * 12, y - 24 + ((i * 5) % 4) * 14, 7, 1);
-  for (const [lx, ly] of [[-50, 14], [40, -18], [54, 16], [-22, -26]]) {
-    pixelEllipse(c, x + lx, y + ly, 8, 5, OUT, 1);
-    pixelEllipse(c, x + lx, y + ly, 7, 4, P.leaf[2], 1);
-    rect(c, P.leaf[4], x + lx - 4, y + ly - 2, 4, 1);
-    rect(c, P.water[1], x + lx, y + ly - 2, 3, 3);
-  }
-  rect(c, P.magenta[3], x + 40, y - 21, 3, 3);
-  rect(c, P.magenta[4], x + 41, y - 21, 1, 1);
-  // Junco nas margens.
-  for (const [lx, ly] of [[-86, 12], [-80, 18], [-74, 22], [78, -18], [84, -10], [70, 26]]) {
-    rect(c, P.leaf[1], x + lx, y + ly - 16, 2, 17);
-    rect(c, P.leaf[3], x + lx + 3, y + ly - 10, 1, 11);
-    rect(c, P.wood[1], x + lx - 1, y + ly - 19, 3, 6);
-  }
-}
-
-function drawPortGround(c) {
+function drawPortGround(c, n) {
   const x = PORT_PLAZA.x * TILE, y = PORT_PLAZA.y * TILE, w = PORT_PLAZA.w * TILE, h = PORT_PLAZA.h * TILE;
-  rect(c, OUT, x - 5, y - 3, w + 6, h + 11);
-  for (let ty = PORT_PLAZA.y; ty < PORT_PLAZA.y + PORT_PLAZA.h; ty += 1) for (let tx = PORT_PLAZA.x; tx < PORT_PLAZA.x + PORT_PLAZA.w; tx += 1) drawWalkTile(c, tx, ty, false);
-  // Meio-fio de metal com LED, como o das ruas.
-  rect(c, P.metal[3], x - 4, y - 2, 4, h + 6); rect(c, P.metal[4], x - 4, y - 2, 1, h + 6);
-  rect(c, P.metal[4], x - 4, y + h, w + 4, 1); rect(c, P.metal[3], x - 4, y + h + 1, w + 4, 3); rect(c, P.metal[1], x - 4, y + h + 4, w + 4, 3);
-  for (let lx = x + 6; lx < x + w - 8; lx += 24) rect(c, P.cyan[3], lx, y + h + 2, 12, 1);
-  // Faixa amarela onde o calçadão encontra o cais e o raio do porto no piso.
-  for (let ly = y; ly < y + h; ly += 8) rect(c, ((ly - y) / 8) % 2 ? OUT : P.yellow[2], x + w - 5, ly, 5, 8);
-  drawPier(c, PORT_PIER);
-  boltIcon(c, x + w + 118, y + 60, P.yellow[1], 5);
-  boltIcon(c, x + w + 117, y + 59, P.yellow[2], 5);
+  // Muro de arrimo: capa de pedra em volta e a face de blocos embaixo.
+  for (let a = x - 8; a < x + w; a += 32) { c.save(); c.beginPath(); c.rect(x - 8, y + h, w + 8, 14); c.clip(); seaWall(((a / 32) | 0) % 3).draw(c, a, y + h - 2); c.restore(); }
+  spread(c, pavingTexture(), x, y, w, h);
+  sculpt("port-rim", w + 10, h + 8, (s) => {
+    for (let a = 0; a < w; a += 26) { s.slab(8 + a, 0, Math.min(26, w - a), 9, PAVING, { r: 2, light: 0.76 + (hash(a, 1) - 0.5) * 0.12 }); s.slab(8 + a, h - 4, Math.min(26, w - a), 10, PAVING, { r: 2, light: 0.66 + (hash(a, 2) - 0.5) * 0.12 }); }
+    for (let b = 0; b < h; b += 26) s.slab(0, b, 10, Math.min(27, h + 6 - b), PAVING, { r: 2, light: 0.72 + (hash(b, 3) - 0.5) * 0.12 });
+  }).draw(c, x - 8, y - 2);
+  for (let lx = x + 12; lx < x + w - 14; lx += 48) { rect(c, R.cyan[1], lx - 1, y + h, 14, 3); rect(c, R.cyan[4], lx, y + h + 1, 12, 1); glow(n, R.cyan[3], 5, (g) => rect(g, R.cyan[4], lx, y + h + 1, 12, 1)); }
+  drawPier(c, PORT_PIER, n);
+  // Rampa de aço entre o calçadão e o cais, e o raio do porto pintado nas tábuas.
+  sculpt("port-ramp", 16, h, (s) => { s.slab(0, 0, 16, h, R.gold, { r: 1, light: 0.62 }); for (let b = 4; b < h - 10; b += 18) s.poly([[1, b + 8], [15, b], [15, b + 8], [1, b + 16]], R.iron, 0.2, { out: null }); }).draw(c, x + w - 8, y);
+  sculpt("port-bolt", 96, 112, (s) => { boltMark(s, 48, 56, 9.4, R.gold); for (let b = 0; b < 112; b += 1) for (let a = 0; a < 96; a += 1) if (s.alpha(a, b) && (noise(a / 4, b / 9, 3) > 0.66 || b % 11 < 1)) s.erase(a, b); }).draw(c, x + w + 76, y + 24);
 }
 
 /** Trapiche de tábuas onde se pesca. */
-function drawDock(c) {
-  const { x, y, w, h } = FISHING_DOCK;
-  for (let px = x + 4; px < x + w - 30; px += 46) {
-    outlined(c, P.wood[1], px, y + h, 8, 13);
-    rect(c, P.wood[3], px, y + h, 2, 13);
-    rect(c, P.water[5], px - 3, y + h + 13, 14, 1);
-  }
-  rect(c, OUT, x - 1, y - 1, w + 2, h + 5);
-  for (let px = x; px < x + w; px += 10) {
-    const v = hash(px, 9);
-    rect(c, P.wood[v > 0.7 ? 2 : 3], px, y, 9, h);
-    rect(c, P.wood[4], px, y, 1, h);
-    rect(c, P.wood[4], px, y, 9, 1);
-    rect(c, P.wood[1], px + 9, y, 1, h);
-    rect(c, P.wood[1], px + 3, y + 10 + Math.round(v * 24), 1, 8);
-    for (const ny of [y + 4, y + h - 6]) rect(c, OUT, px + 4, ny, 1, 1);
-  }
-  rect(c, P.wood[1], x, y + h, w, 3);
-  led(c, null, x, y + h + 1, w - 26, 1, P.cyan);
-  // Cabeços com corda nas pontas e um balde.
-  for (const [px, py] of [[x + 5, y + 4], [x + 5, y + h - 4], [x + 92, y + 4]]) {
-    rect(c, OUT, px - 5, py - 14, 10, 17);
-    rect(c, P.wood[2], px - 4, py - 13, 8, 15);
-    rect(c, P.wood[4], px - 4, py - 13, 8, 2);
-    rect(c, P.white[3], px - 4, py - 6, 8, 2);
-  }
+function drawDock(c, n) {
+  const { x, y, w, h } = FISHING_DOCK, planks = plankFloor(R.wood, { board: 10, seed: 9, light: 0.58, wear: 0.1 });
+  const pile = sculpt("dock-pile", 18, 26, (s) => { s.drum(9, 2, 6, 21, R.darkwood, { ry: 2.2 }); s.rect(4, 15, 10, 4, R.moss[1]).rect(1, 22, 16, 1, R.water[5]); });
+  for (let a = x + 4; a < x + w - 30; a += 42) pile.draw(c, a - 4, y + h - 3);
+  sculpt("fishing-dock", w + 4, h + 10, (s) => {
+    s.rect(0, 0, w + 3, h + 8, INK); for (let b = 1; b < h + 1; b += 1) for (let a = 1; a < w + 2; a += 1) s.px(a, b, planks(b, a));
+    s.slab(0, h - 1, w + 3, 9, R.wood, { r: 1, light: 0.46 }); s.slab(0, 0, w + 3, 5, R.wood, { r: 1, light: 0.76 });
+    for (let a = 5; a < w; a += 10) for (const b of [8, h - 6]) s.px(a, b, INK).px(a + 1, b, R.steel[4]);
+  }).draw(c, x - 1, y - 1);
+  const post = sculpt("dock-post", 18, 30, (s) => { s.drum(9, 5, 6, 21, R.wood, { ry: 2.4 }); for (const b of [14, 17]) s.path([[3, b], [6, b + 2], [12, b + 2], [15, b]], R.sand[5]).path([[3, b + 1], [6, b + 3], [12, b + 3], [15, b + 1]], R.sand[2]); });
+  for (const [a, b] of [[x + 6, y + 4], [x + 6, y + h - 3], [x + 94, y + 4]]) post.draw(c, a - 9, b - 24);
+  sculpt("dock-bucket", 24, 22, (s) => { s.drum(12, 6, 8, 13, R.steel, { ry: 3 }); s.ball(12, 6, 6, 2, R.water, { shine: false }); s.poly([[13, 6], [18, 0], [20, 5]], R.copper, 0.7); }).draw(c, x + 116, y + 2);
+  glow(n, R.gold[3], 7, (g) => rect(g, R.gold[4], x + 5, y - 18, 3, 3));
 }
 
 /** O chão inteiro da ilha (o que fica sempre embaixo do personagem), de dia e de noite. */
 export function drawIslandGround() {
-  // A natureza (mar, areia, mato) não brilha à noite; o que foi construído tem LEDs.
-  const nature = makeCanvas(W, H);
-  drawWater(nature.context, W, H);
-  drawLand(nature.context);
-  drawLagoon(nature.context);
-  const built = makeCanvas(W, H);
-  drawTrailPlates(built.context);
-  built.context.drawImage(drawRockGround(), ROCK_FIELD_BOUNDS.x, ROCK_FIELD_BOUNDS.y);
-  drawPortGround(built.context);
-  drawDock(built.context);
-  const day = copyCanvas(nature.canvas);
-  day.context.drawImage(built.canvas, 0, 0);
-  nightGrade(nature.canvas, { matte: true });
-  nightGrade(built.canvas);
-  nature.context.drawImage(built.canvas, 0, 0);
-  drawNightLights(nature.context);
-  return { day: day.canvas, night: nature.canvas };
+  const { canvas, context: c } = makeCanvas(W, H), lights = makeCanvas(W, H), n = lights.context;
+  spread(c, seaTexture(), 0, 0, W, H);
+  drawLand(c);
+  paintPond(c, ISLAND_LAGOON.x, ISLAND_LAGOON.y, ISLAND_LAGOON.rx - 2, ISLAND_LAGOON.ry - 2, { seed: 7 });
+  drawTrailPlates(c, n);
+  c.drawImage(drawRockGround(), ROCK_FIELD_BOUNDS.x, ROCK_FIELD_BOUNDS.y);
+  drawPortGround(c, n);
+  drawDock(c, n);
+  const night = copyCanvas(canvas);
+  nightGrade(night.canvas);
+  night.context.drawImage(lights.canvas, 0, 0);
+  drawNightLights(night.context);
+  return { day: canvas, night: night.canvas };
 }
 
 /** Luzes da noite no chão: postes, farol, cristais, lagoa e a porta do armazém. */
 function drawNightLights(c) {
   for (const { kind, x, y } of ISLAND_PROPS) {
-    if (kind === "lamp") lightPool(c, x + 9, y - 4, 46, 24, P.cyan[2], 0.085, 3);
-    else if (kind === "lighthouse") lightPool(c, x, y - 4, 130, 62, P.yellow[3], 0.05, 5);
-    else if (kind === "crane") lightPool(c, x, y - 4, 60, 28, P.yellow[3], 0.06, 3);
+    if (kind === "lamp") lightPool(c, x + 9, y - 4, 50, 26, R.gold[3], 0.075, 4);
+    else if (kind === "lighthouse") lightPool(c, x, y - 4, 130, 62, R.gold[4], 0.045, 6);
+    else if (kind === "crane") lightPool(c, x, y - 4, 60, 28, R.gold[4], 0.055, 3);
   }
-  for (const rock of ROCK_FIELD_ROCKS) lightPool(c, rock.x, rock.y, rock.w * 1.1, rock.w * 0.55, rock.vein === "yellow" ? P.yellow[2] : P.cyan[2], 0.07, 3);
-  for (const b of ISLAND_BUILDINGS) lightPool(c, (b.x + b.w / 2) * TILE, b.bottom * TILE + 6, b.w * 16, 26, P.lit[3], 0.06, 3);
-  lightPool(c, ISLAND_LAGOON.x, ISLAND_LAGOON.y, ISLAND_LAGOON.rx, ISLAND_LAGOON.ry, P.cyan[2], 0.05, 4);
+  for (const rock of ROCK_FIELD_ROCKS) lightPool(c, rock.x, rock.y, rock.w * 1.1, rock.w * 0.55, rock.vein === "yellow" ? R.gold[3] : R.cyan[3], 0.06, 4);
+  for (const b of ISLAND_BUILDINGS) lightPool(c, (b.x + b.w / 2) * TILE, b.bottom * TILE + 6, b.w * 16, 26, R.gold[4], 0.05, 4);
+  lightPool(c, ISLAND_LAGOON.x, ISLAND_LAGOON.y, ISLAND_LAGOON.rx, ISLAND_LAGOON.ry, R.cyan[3], 0.05, 5);
 }
 
 // ------------------------------------------------------------------ espuma animada
@@ -262,7 +201,7 @@ export const FOAM_FRAMES = 4;
 /** Quadros da espuma: a onda chega na areia, espalha e volta. */
 export function drawIslandFoam() {
   const shore = shoreAt();
-  const foam = rgb("#f2fcff"), pale = rgb(P.water[5]), wet = rgb(SAND[1]);
+  const foam = rgb("#f6ffff"), pale = rgb(R.water[5]), wet = rgb(R.sand[2]);
   return Array.from({ length: FOAM_FRAMES }, (_, frame) => {
     const { canvas, context } = makeCanvas(W, H);
     const reach = [7, 1, -5, 2][frame]; // até onde a onda sobe na areia
@@ -285,138 +224,46 @@ export function drawIslandFoam() {
 
 // ------------------------------------------------------------------ enfeites altos
 
-function drawPine(c, x, bottom) {
-  pixelEllipse(c, x + 3, bottom - 1, 18, 4, shadeA(0.3), 1);
-  outlined(c, P.trunk[1], x - 4, bottom - 14, 8, 13);
-  rect(c, P.trunk[2], x - 4, bottom - 14, 2, 13);
-  rect(c, P.trunk[0], x + 2, bottom - 14, 2, 13);
-  // Três saias de galhos, cada uma com a barra recortada.
-  const layers = [[bottom - 12, 27, 34], [bottom - 32, 22, 30], [bottom - 51, 16, 30]];
-  for (const pass of [0, 1]) {
-    for (const [by, half, h] of layers) {
-      for (let r = 0; r < h; r += 1) {
-        const y = by - r;
-        const wide = Math.max(1, Math.round(half * (1 - r / h) + (r % 6 < 2 && r > 2 ? 2 : 0)));
-        if (pass === 0) { rect(c, OUT, x - wide - 1, y, wide * 2 + 2, 1); if (r === 0) rect(c, OUT, x - wide, y + 1, wide * 2, 1); continue; }
-        rect(c, r < 5 ? PINE[0] : PINE[1], x - wide, y, wide * 2, 1);
-        rect(c, PINE[2], x - wide, y, Math.round(wide * 1.25), 1);
-        if (r > 5) rect(c, PINE[3], x - wide + 1, y, Math.round(wide * 0.62), 1);
-        if (r > 7 && r % 6 < 2) rect(c, PINE[4], x - wide + 1, y, Math.max(1, Math.round(wide * 0.36)), 1);
-      }
-      if (pass) for (let i = 0; i < half; i += 1) {
-        const px = x - half + 3 + Math.round(hash(i, by) * (half * 2 - 6));
-        rect(c, i % 2 ? PINE[0] : PINE[2], px, by - 2 - Math.round(hash(by, i) * 6), 3, 1);
-      }
-    }
-  }
-  rect(c, PINE[5], x - 1, bottom - 79, 1, 4);
-}
-
-// Coqueiro: tronco curvo com anéis, folhas em arco e cocos.
-function drawPalm(c, x, bottom) {
-  pixelEllipse(c, x + 6, bottom - 1, 20, 4, shadeA(0.28), 1);
-  const lean = (t) => Math.round(18 * t * t);
-  for (const pass of [0, 1]) {
-    for (let r = 0; r < 60; r += 1) {
-      const t = r / 60, half = Math.round(5 - t * 2), px = x + lean(t), y = bottom - r;
-      if (pass === 0) { rect(c, OUT, px - half - 1, y - 1, half * 2 + 2, 2); continue; }
-      rect(c, r % 7 === 0 ? P.wood[0] : P.wood[2], px - half, y, half * 2, 1);
-      if (r % 7) { rect(c, P.wood[4], px - half, y, 2, 1); rect(c, P.wood[1], px + half - 2, y, 2, 1); }
-    }
-  }
-  const tx = x + 18, ty = bottom - 62;
-  // [dx, dy da ponta, altura do arco, claro?]
-  const fronds = [[-24, -16, 10, 0], [26, -14, 10, 0], [13, -23, 9, 0], [-11, -23, 9, 1], [-34, 8, 16, 1], [34, 10, 16, 0], [-21, 24, 13, 1], [21, 26, 13, 0], [-2, 18, 4, 1]];
-  for (const pass of [0, 1]) {
-    for (const [dx, dy, arch, bright] of fronds) {
-      const steps = Math.max(Math.abs(dx), Math.abs(dy)) * 2;
-      for (let i = 0; i <= steps; i += 1) {
-        const t = i / steps;
-        const px = Math.round(tx + dx * t), py = Math.round(ty + dy * t - Math.sin(t * Math.PI) * arch);
-        const thick = Math.max(1, Math.round(7 * Math.sin(Math.min(1, t * 1.15 + 0.12) * Math.PI * 0.92)));
-        if (pass === 0) { rect(c, OUT, px - 1, py - 2, 3, thick + 4); continue; }
-        rect(c, P.leaf[bright ? 2 : 1], px, py, 1, thick + 1);
-        rect(c, P.leaf[bright ? 4 : 3], px, py - 1, 1, 2);
-        if (i % 5 === 0) rect(c, P.leaf[0], px, py + 2, 1, thick);
-      }
-    }
-  }
-  for (const [dx, dy] of [[-5, 4], [4, 5], [0, 8]]) { pixelEllipse(c, tx + dx, ty + dy, 4, 4, OUT, 1); pixelEllipse(c, tx + dx, ty + dy, 3, 3, P.wood[1], 1); rect(c, P.wood[3], tx + dx - 2, ty + dy - 2, 2, 1); }
-}
-
 // Guindaste do porto: torre treliçada amarela, cabine de vidro e um gancho.
-function drawCrane(c) {
-  const y = P.yellow, m = P.metal;
-  rect(c, shadeA(0.32), 82, 194, 100, 6);
-  bevel(c, m, 88, 176, 88, 20, 1);
-  for (let x = 88; x < 176; x += 8) rect(c, (x / 8) % 2 ? OUT : y[2], x, 190, 8, 5);
-  rect(c, P.cyan[3], 94, 182, 76, 1);
+const cranePiece = () => sculpt("port-crane", 200, 214, (s) => {
+  for (let j = 0; j < 8; j += 1) s.rect(92 + j, 203 + j, 98 - j * 2, 1, "rgba(20,8,48,.36)");
+  s.block(94, 180, 90, 26, R.stone, { top: 9, r: 3 }); s.slab(94, 198, 90, 8, R.gold, { r: 1, light: 0.62 }); for (let x = 98; x < 178; x += 16) s.poly([[x, 206], [x + 6, 198], [x + 12, 198], [x + 6, 206]], R.iron, 0.2, { out: null });
   // Torre.
-  rect(c, OUT, 113, 44, 38, 134);
-  rect(c, m[0], 115, 46, 34, 130);
-  for (let ty = 48; ty < 174; ty += 22) {
-    for (let i = 0; i < 22; i += 1) { rect(c, y[1], 118 + Math.round(i * 1.2), ty + i, 3, 1); rect(c, y[2], 143 - Math.round(i * 1.2), ty + i, 3, 1); }
-    rect(c, y[2], 115, ty, 34, 3); rect(c, y[3], 115, ty, 34, 1);
-  }
-  rect(c, y[2], 114, 45, 6, 132); rect(c, y[3], 114, 45, 2, 132);
-  rect(c, y[1], 144, 45, 6, 132); rect(c, y[2], 144, 45, 2, 132);
+  for (let y = 54, i = 0; y < 178; y += 21, i += 1) { s.limb(124, y, 1.6, 154, y + 21, 1.6, R.gold, { bias: -0.16 }); s.limb(154, y, 1.6, 124, y + 21, 1.6, R.gold); s.limb(122, y, 1.8, 156, y, 1.8, R.gold); }
+  s.slab(119, 46, 9, 138, R.gold, { r: 1, light: 0.68 }); s.slab(151, 46, 9, 138, R.gold, { r: 1, light: 0.48 });
   // Lança, contrapeso e cabos.
-  for (let i = 0; i < 90; i += 1) { rect(c, OUT, 132 - i, 6 + Math.round(i * 0.24), 1, 2); if (i < 44) rect(c, OUT, 132 + i, 6 + Math.round(i * 0.5), 1, 2); }
-  rect(c, OUT, 126, 2, 12, 28); rect(c, y[2], 128, 4, 8, 26); rect(c, y[3], 128, 4, 2, 26);
-  rect(c, OUT, 5, 27, 180, 16);
-  rect(c, y[2], 7, 29, 176, 12);
-  rect(c, y[3], 7, 29, 176, 2); rect(c, y[1], 7, 38, 176, 3);
-  for (let x = 12; x < 180; x += 12) for (let i = 0; i < 6; i += 1) rect(c, y[0], x + i, 32 + i, 2, 1);
-  bevel(c, m, 158, 42, 26, 22, 0);
-  bevel(c, P.white, 116, 42, 36, 28, 1);
-  rect(c, OUT, 119, 46, 24, 16); rect(c, P.glass[2], 120, 47, 22, 14); rect(c, P.glass[4], 120, 47, 9, 4); rect(c, P.glass[5], 121, 48, 4, 1);
+  s.path([[138, 8], [40, 34]], INK).path([[139, 8], [184, 34]], INK); s.path([[138, 9], [40, 35]], R.steel[4]).path([[139, 9], [184, 35]], R.steel[4]); s.slab(133, 6, 11, 32, R.gold, { r: 2, light: 0.7 });
+  s.slab(10, 32, 180, 15, R.gold, { r: 2, light: 0.7 }); for (let x = 16; x < 184; x += 14) s.line(x, 44, x + 7, 35, R.gold[1]).line(x + 7, 35, x + 14, 44, R.gold[1]); s.block(166, 44, 28, 26, R.iron, { top: 6, r: 2 }); boltMark(s, 180, 60, 0.9);
+  s.slab(120, 46, 42, 34, R.red, { r: 4, light: 0.62 }); win(s, null, 126, 53, 28, 18, { sill: false, frame: R.steel }); s.ball(138, 5, 4, 4, R.red);
   // Gancho.
-  rect(c, OUT, 23, 42, 3, 58); rect(c, m[4], 24, 42, 1, 58);
-  bevel(c, y, 17, 98, 15, 12, 1);
-  rect(c, OUT, 23, 111, 4, 8); rect(c, OUT, 17, 117, 10, 4); rect(c, OUT, 16, 112, 4, 7); rect(c, m[4], 24, 111, 2, 7); rect(c, m[4], 18, 118, 7, 2); rect(c, m[4], 17, 114, 2, 4);
-  pixelEllipse(c, 132, 2, 3, 3, P.red[3], 1);
-}
+  s.limb(29, 46, 1.2, 29, 102, 1.2, R.steel); s.slab(20, 100, 19, 15, R.gold, { r: 3, light: 0.68 }); s.path([[30, 116], [30, 122], [27, 127], [21, 126], [19, 120]], INK); s.limb(30, 116, 2, 30, 122, 2, R.steel); s.limb(30, 122, 2, 25, 127, 2, R.steel); s.limb(25, 127, 2, 20, 121, 1.6, R.steel);
+});
 
-const LIGHTHOUSE_RED = ["#5a1a26", "#842a36", "#ad3f44", "#cb5a54"];
-// Farol: torre branca com faixas, varanda e lanterna de energia.
-function drawLighthouse(c) {
-  const w = P.white, cx = 52;
-  rect(c, shadeA(0.3), 18, 212, 84, 6);
-  pixelEllipse(c, cx, 206, 43, 13, OUT, 1);
-  pixelEllipse(c, cx, 205, 42, 12, P.metal[2], 1);
-  pixelEllipse(c, cx, 202, 40, 10, P.metal[4], 1);
-  for (let r = 0; r < 146; r += 1) {
-    const y = 56 + r, half = Math.round(17 + r * 0.088);
-    const band = r % 58 >= 30 && r < 136;
-    const ramp = band ? LIGHTHOUSE_RED : w;
-    rect(c, OUT, cx - half - 1, y, half * 2 + 2, 1);
-    rect(c, ramp[band ? 2 : 3], cx - half, y, half * 2, 1);
-    rect(c, ramp[band ? 3 : 4], cx - half + 2, y, Math.round(half * 0.5), 1);
-    rect(c, ramp[1], cx + Math.round(half * 0.45), y, half - Math.round(half * 0.45), 1);
-    rect(c, ramp[0], cx + half - 3, y, 3, 1);
-    if (r % 58 === 30 || (r % 58 === 0 && r)) rect(c, OUT, cx - half, y, half * 2, 1);
-  }
-  for (const y of [76, 128]) { outlined(c, P.lit[3], cx - 5, y, 9, 12); rect(c, P.lit[5], cx - 5, y, 4, 4); rect(c, OUT, cx - 1, y, 1, 12); rect(c, w[4], cx - 7, y + 13, 13, 2); }
-  rect(c, OUT, cx - 11, 166, 22, 36); rect(c, P.metal[3], cx - 10, 167, 20, 35); rect(c, P.glass[2], cx - 7, 171, 14, 31); rect(c, P.glass[4], cx - 7, 171, 4, 12); rect(c, P.cyan[3], cx - 9, 164, 18, 2);
+// Farol: torre de pedra caiada com faixas, varanda e lanterna de energia.
+const lighthousePiece = () => sculpt("lighthouse", 130, 236, (s) => {
+  for (let j = 0; j < 9; j += 1) s.rect(18 + j, 218 + j, 100 - j * 2, 1, "rgba(20,8,48,.36)");
+  s.drum(65, 198, 47, 24, R.stone, { ry: 13 }); for (let i = 0; i < 12; i += 1) s.line(22 + i * 8, 214 + Math.sin((i / 11) * Math.PI) * 8, 22 + i * 8, 219 + Math.sin((i / 11) * Math.PI) * 8, R.stone[0]);
+  const half = (y) => 19 + (y - 62) * 0.105, band = (y) => (y > 92 && y < 122) || (y > 152 && y < 182);
+  for (const [a, b, ramp] of [[60, 92, R.white], [92, 122, R.red], [122, 152, R.white], [152, 182, R.red], [182, 210, R.white]]) s.shape(20, a, 110, b + 1, (x, y) => Math.abs(x - 65) < half(y) && y < b + (b === 210 ? -Math.abs(((x - 65) / half(y)) ** 2) * -1 : 1), (x, y) => { const u = (x - 65) / half(y), row = Math.floor(y / 8), joint = (y % 8 < 1) || Math.abs(((x + (row % 2) * 9 + 180) % 18) - 1) < 0.8; return 0.8 - Math.abs(u + 0.34) * 0.4 - (u > 0.4 ? (u - 0.4) * 0.5 : 0) - (joint ? 0.11 : 0) + (noise(x / 6, y / 5, 4) - 0.5) * 0.12; }, ramp, { out: band(a + 5) ? null : INK });
+  for (let y = 60; y < 210; y += 1) for (const k of [-1, 1]) s.px(65 + k * (half(y) + 0.4), y, INK);
+  porthole(s, null, 65, 108, 6, { lit: true }); porthole(s, null, 65, 138, 6, { lit: true }); door(s, null, 65, 205, 20, 30, { ramp: R.teal, light: R.gold, step: true });
+  for (let i = 0; i < 22; i += 1) s.foliage(30 + hash(i, 1) * 20 - (i / 22) * 4, 200 - (i / 22) * 66, 5, 4, R.leaf, { seed: i, clump: 3, out: i % 2 ? null : R.leaf[0] });
   // Varanda e lanterna.
-  outlined(c, P.metal[3], cx - 25, 50, 50, 7); rect(c, P.metal[5], cx - 25, 50, 50, 1); rect(c, P.cyan[3], cx - 21, 54, 42, 1);
-  for (let x = cx - 24; x <= cx + 23; x += 6) { rect(c, OUT, x - 1, 40, 3, 10); rect(c, P.metal[4], x, 40, 1, 10); }
-  rect(c, OUT, cx - 26, 38, 52, 3); rect(c, P.metal[5], cx - 25, 39, 50, 1);
-  outlined(c, P.yellow[3], cx - 14, 22, 28, 28);
-  rect(c, P.yellow[4], cx - 9, 24, 12, 24); rect(c, "#ffffff", cx - 6, 28, 5, 14);
-  for (const x of [cx - 14, cx - 1, cx + 12]) rect(c, OUT, x, 22, 2, 28);
-  for (let r = 0; r < 15; r += 1) { const half = Math.round(4 + r * 1.05); rect(c, OUT, cx - half - 1, 7 + r, half * 2 + 2, 1); rect(c, P.red[r < 5 ? 3 : 2], cx - half, 7 + r, half * 2, 1); rect(c, P.red[1], cx + Math.round(half * 0.4), 7 + r, half - Math.round(half * 0.4), 1); }
-  rect(c, OUT, cx - 1, 0, 3, 8); rect(c, P.metal[5], cx, 0, 1, 7);
-}
+  s.slab(36, 54, 58, 9, R.stone, { r: 3, light: 0.72 }); for (let x = 39; x < 93; x += 7) s.limb(x, 43, 1, x, 55, 1, R.iron); s.limb(37, 42, 1.6, 93, 42, 1.6, R.iron);
+  s.slab(49, 25, 32, 29, R.gold, { r: 3, light: 0.84 }); s.ball(65, 40, 10, 11, R.gold, { bias: 0.36 }); s.ball(63, 38, 5, 6, ["#ffffff"], { out: null }); for (const x of [49, 64, 79]) s.slab(x, 24, 3, 31, R.iron, { r: 0 });
+  s.shape(42, 4, 88, 28, (x, y) => Math.abs(x - 65) < 21 * Math.sqrt(Math.max(0, 1 - ((27 - y) / 21) ** 2)) + 1, (x, y) => 0.86 - (x - 44) / 58 - (y - 6) / 90, R.red); s.limb(65, 0, 1.4, 65, 8, 1.6, R.steel); s.ball(65, 6, 4, 4, R.gold);
+});
 
+const OAK = ["#103a38", "#1a5444", "#28744a", "#3f9650", "#74bc58", "#c8e884"];
+const variants = (kind, count, make) => Object.fromEntries(Array.from({ length: count }, (_, k) => [`${kind}${k}`, make(k)]));
 const SPRITES = {
-  oak: { width: 76, height: 88, anchorX: 38, anchorY: 83, paint: (c) => drawTree(c, 38, 83, 1.18, OAK) },
-  pine: { width: 66, height: 88, anchorX: 32, anchorY: 83, paint: (c) => drawPine(c, 32, 83) },
-  palm: { width: 100, height: 108, anchorX: 32, anchorY: 103, paint: (c) => drawPalm(c, 32, 103) },
-  palmLeft: { width: 100, height: 108, anchorX: 68, anchorY: 103, paint: (c) => { c.translate(100, 0); c.scale(-1, 1); drawPalm(c, 32, 103); } },
-  crate: { width: 100, height: 64, anchorX: 6, anchorY: 48, paint: (c, color) => drawCrate(c, 6, 48, color) },
-  crane: { width: 190, height: 202, anchorX: 132, anchorY: 194, paint: drawCrane },
-  lighthouse: { width: 108, height: 220, anchorX: 52, anchorY: 212, paint: drawLighthouse },
+  ...variants("oak", 4, (k) => ({ ...TREE, paint: (c) => tree(k, OAK, k === 1 ? R.copper : null).draw(c, 0, 0) })),
+  ...variants("pine", 3, (k) => ({ ...PINE, paint: (c) => pine(k).draw(c, 0, 0) })),
+  palm: { ...PALM, paint: (c) => palm().draw(c, 0, 0) },
+  palmLeft: { ...PALM, anchorX: PALM.width - PALM.anchorX, paint: (c) => palm().draw(c, 0, 0, { flip: true }) },
+  crate: { width: 110, height: 76, anchorX: 12, anchorY: 50, paint: (c, n, color) => drawCrate(c, 12, 50, color) },
+  crane: { width: 200, height: 214, anchorX: 139, anchorY: 202, paint: (c, n) => { cranePiece().draw(c, 0, 0); glow(n, R.red[3], 9, (g) => rect(g, R.red[4], 136, 3, 5, 5)); glow(n, R.cyan[3], 6, (g) => { rect(g, R.cyan[4], 128, 55, 10, 6); rect(g, R.cyan[4], 143, 55, 9, 6); }); } },
+  lighthouse: { width: 130, height: 236, anchorX: 65, anchorY: 220, paint: (c, n) => { lighthousePiece().draw(c, 0, 0); glow(n, R.gold[4], 22, (g) => { rect(g, R.gold[4], 53, 28, 11, 24); rect(g, R.gold[4], 68, 28, 11, 24); }); glow(n, R.gold[4], 8, (g) => { rect(g, "#fffbe0", 58, 32, 6, 14); for (const y of [104, 134]) rect(g, R.gold[4], 62, y, 7, 8); }); } },
 };
 
 let spriteCache = null;
@@ -424,48 +271,17 @@ let spriteCache = null;
 /** Tudo o que é alto na ilha (árvores, postes, farol, pedras): imagens de dia e de noite e onde ficam. */
 export function islandTallSprites() {
   if (spriteCache) return spriteCache;
-  const hrefs = new Map();
+  const hrefs = new Map(), many = { tree: 4, bush: 3, oak: 4, pine: 3 };
   const props = ISLAND_PROPS.map(({ kind, x, y, color = 0 }) => {
-    const sprite = SPRITES[kind] || citySprite(kind);
-    const key = `${kind}:${color}`;
-    if (!hrefs.has(key)) hrefs.set(key, spriteHrefs(sprite.width, sprite.height, (c) => sprite.paint(c, color)));
+    const name = many[kind] ? `${kind}${Math.floor(hash(x, y) * many[kind])}` : kind, sprite = SPRITES[name] || citySprite(name), key = `${name}:${color}`;
+    if (!hrefs.has(key)) hrefs.set(key, spriteHrefs(sprite.width, sprite.height, (c, n) => sprite.paint(c, n, color)));
     // O contêiner é fundo: a base dele fica um pouco abaixo do pé.
     return { kind, ...hrefs.get(key), x: x - sprite.anchorX, y: y - sprite.anchorY, width: sprite.width, height: sprite.height, baseY: y };
   });
   const rocks = [...ROCK_FIELD_ROCKS, ...ISLAND_BOULDERS].map((rock) => {
-    const { canvas, x, y, width, height } = drawRockSprite(rock);
-    return { kind: "rock", ...spriteHrefs(canvas.width, canvas.height, (c) => c.drawImage(canvas, 0, 0)), x, y, width, height, baseY: rock.y };
+    const { piece, lights, x, y, width, height } = drawRockSprite(rock);
+    return { kind: "rock", ...spriteHrefs(width, height, (c, n) => { piece.draw(c, 0, 0); lights(n); }), x, y, width, height, baseY: rock.y };
   });
   spriteCache = [...props, ...rocks];
   return spriteCache;
 }
-
-/**
- * O navio naufragado, com a água em volta dele nas cores do mar do mapa.
- * Devolve uma promessa com o endereço da imagem.
- */
-let wreck = null;
-export function islandWreckHref() {
-  wreck ??= new Promise((resolve) => {
-    const image = new Image();
-    image.onload = () => {
-      const { canvas, context } = makeCanvas(image.width / 4, image.height / 4);
-      context.drawImage(image, 0, 0, canvas.width, canvas.height);
-      const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
-      const { data } = pixels;
-      const shallow = rgb(P.water[3]);
-      for (let i = 0; i < data.length; i += 4) {
-        if (data[i + 3] < 128) { data[i + 3] = 0; continue; }
-        data[i + 3] = 255;
-        const [r, g, b] = [data[i], data[i + 1], data[i + 2]];
-        if (b > 225 && g > 140 && g < 200 && r < 110) [data[i], data[i + 1], data[i + 2]] = shallow;
-      }
-      context.putImageData(pixels, 0, 0);
-      resolve(canvas.toDataURL());
-    };
-    image.onerror = () => resolve("/raivolt-broken-ship.png");
-    image.src = "/raivolt-broken-ship.png";
-  });
-  return wreck;
-}
-

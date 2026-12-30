@@ -131,6 +131,24 @@ export function playBossHitSound() {
   chiptune([[880, 0, 0.1, 420], [700, 0.09, 0.18, 160]], { type: "square", volume: 0.07 });
 }
 
+/** Placa da bobina girando: clique metálico; no lugar certo, um sininho. */
+export function playPlateSound(right = false) {
+  chiptune([[240, 0, 0.05, 170], [330, 0.06, 0.05, 260]], { type: "square", volume: 0.05 });
+  if (right) chiptune([[784, 0.12, 0.08], [1175, 0.19, 0.16]], { type: "triangle", volume: 0.08 });
+}
+
+/** Energia descendo para o chão: estalo longo e o zumbido que se apaga. */
+export function playDischargeSound() {
+  chiptune(Array.from({ length: 9 }, (_, i) => [1500 - i * 130, i * 0.055, 0.05, 240 + (i % 3) * 160]), { type: "sawtooth", volume: 0.05 });
+  chiptune([[180, 0, 0.8, 42]], { type: "sawtooth", volume: 0.06 });
+}
+
+/** A bobina passou do limite: sirene subindo duas vezes e um trovão. */
+export function playSurgeSound() {
+  chiptune([[330, 0, 0.32, 740], [330, 0.36, 0.32, 740]], { type: "square", volume: 0.045 });
+  chiptune([[110, 0.7, 0.6, 36]], { type: "sawtooth", volume: 0.08 });
+}
+
 /** Rugido do Kraken (cutscene e derrota): ruído grave tremido. */
 export function playBossRoarSound() {
   chiptune([[95, 0, 0.5, 60], [120, 0.05, 0.6, 70], [80, 0.25, 0.7, 40]], { type: "sawtooth", volume: 0.06 });
@@ -188,6 +206,27 @@ export function playSirenSound() {
   chiptune([[480, 0, 0.35, 960], [960, 0.35, 0.35, 480], [480, 0.7, 0.35, 960], [960, 1.05, 0.4, 480]], { type: "sawtooth", volume: 0.035 });
 }
 
+/** Sininho do elevador chegando: "dim-dom". */
+export function playElevatorDing() {
+  chiptune([[1319, 0, 0.22], [1047, 0.2, 0.42]], { type: "triangle", volume: 0.11 });
+}
+
+/** Elevador andando: o motor pega, zumbe e freia. */
+export function playElevatorRide() {
+  chiptune([[62, 0.3, 0.6, 118], [118, 0.9, 1.5, 124], [124, 2.4, 0.7, 58]], { type: "sawtooth", volume: 0.035 });
+  chiptune([[523, 0.7, 0.16], [659, 0.95, 0.16], [784, 1.2, 0.16], [659, 1.45, 0.16], [880, 1.7, 0.16], [784, 1.95, 0.3]], { type: "triangle", volume: 0.045 });
+}
+
+/** O elevador travando no meio do caminho: tranco e rangido. */
+export function playElevatorJolt() {
+  chiptune([[180, 0, 0.18, 50], [90, 0.12, 0.4, 38], [1500, 0.16, 0.35, 700], [1200, 0.5, 0.3, 600]], { type: "sawtooth", volume: 0.05 });
+}
+
+/** Explosão batendo no escudo ou na manopla: um "tém" metálico. */
+export function playShieldSound() {
+  chiptune([[1480, 0, 0.05, 1300], [990, 0.02, 0.3, 930], [2210, 0, 0.12, 2050]], { type: "square", volume: 0.035 });
+}
+
 /** Esteira ligando ou trocando de sentido. */
 export function playBeltSound() {
   chiptune([[110, 0, 0.12, 160], [160, 0.12, 0.2, 220]], { type: "square", volume: 0.035 });
@@ -206,6 +245,59 @@ export function playSplashSound() {
 /** O Bagrão sugando o ar: um uivo que sobe. */
 export function playSuctionSound() {
   chiptune([[90, 0, 1.4, 340], [130, 0.1, 1.3, 460]], { type: "sawtooth", volume: 0.03 });
+}
+
+/** Pipocas estourando em sequência. */
+export function playPopcornSound() {
+  chiptune(Array.from({ length: 7 }, (_, i) => [620 + ((i * 7) % 5) * 90, i * 0.07 + (i % 2) * 0.02, 0.04, 240]), { type: "square", volume: 0.03 });
+}
+
+/** Dando corda num brinquedo: catraca que acelera. */
+export function playWindUpSound() {
+  chiptune(Array.from({ length: 9 }, (_, i) => [280 + i * 45, i * 0.055, 0.025]), { type: "square", volume: 0.03 });
+}
+
+/** Barraca acesa de novo: arpejo de feira. */
+export function playStallLitSound() {
+  chiptune([[523, 0, 0.1], [659, 0.09, 0.1], [784, 0.18, 0.1], [1047, 0.27, 0.12], [784, 0.38, 0.08], [1319, 0.46, 0.3]], { type: "triangle", volume: 0.07 });
+}
+
+/** Tiro do Bipe: um "piu" curtinho e baixo, porque sai vários por segundo. */
+export function playDroneShot() {
+  chiptune([[1250, 0, 0.07, 420]], { type: "square", volume: 0.014 });
+}
+
+/** Tiro acertando sem destruir. */
+export function playTickSound() {
+  chiptune([[300, 0, 0.03, 190]], { type: "square", volume: 0.022 });
+}
+
+/** Pulso do drone: uma onda que desce e some. */
+export function playPulseSound() {
+  chiptune([[1600, 0, 0.5, 90], [820, 0.04, 0.6, 60]], { type: "sawtooth", volume: 0.045 });
+  chiptune([[2100, 0, 0.18, 2600]], { type: "triangle", volume: 0.05 });
+}
+
+/** Encomenda entregue: campainha e arpejo. */
+export function playDeliverySound() {
+  chiptune([[1319, 0, 0.16], [1047, 0.15, 0.24]], { type: "triangle", volume: 0.09 });
+  chiptune([[523, 0.42, 0.09], [659, 0.5, 0.09], [784, 0.58, 0.09], [1047, 0.66, 0.26]], { type: "square", volume: 0.04 });
+}
+
+/** O raio do Gavião. */
+export function playLaserBeam() {
+  chiptune([[180, 0, 0.75, 120], [1900, 0, 0.7, 900], [364, 0, 0.75, 236]], { type: "sawtooth", volume: 0.035 });
+}
+
+/** Drone reprogramado: três bipes que sobem e um "tcharã" curto. */
+export function playReprogramSound() {
+  chiptune([[740, 0, 0.06], [988, 0.07, 0.06], [1480, 0.14, 0.18, 1760]], { type: "square", volume: 0.035 });
+  chiptune([[370, 0.14, 0.24, 440]], { type: "triangle", volume: 0.07 });
+}
+
+/** Prensa hidráulica carregando: chiado que sobe. */
+export function playPressSound() {
+  chiptune([[70, 0, 1.1, 190], [2400, 0, 0.12, 1800], [2400, 0.5, 0.1, 1800]], { type: "sawtooth", volume: 0.022 });
 }
 
 /** GLUP: a bomba desceu. */

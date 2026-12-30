@@ -5,6 +5,7 @@ import { text } from "./i18n/index.js";
 import { PIXEL_ICONS, pixelSvg } from "./components/pixel-icons.js";
 import { FISH_ICON, GUARD_FACE, personFace } from "./plaza-art.js";
 import { getCampaignProgress } from "./campaign-progress.js";
+import { cityVillagers } from "./city-map.js";
 import { openNpcTalk } from "./city-talk.js";
 
 export const POND_QUEST = "side-1";
@@ -37,7 +38,9 @@ export function openGuardTalk(root, { onStart = () => {}, onClose = () => {} } =
 
 /** Conversa com um morador: duas falas, que mudam depois que o lago é salvo. */
 export function openVillagerTalk(root, id, { onClose = () => {} } = {}) {
-  const when = isPondQuestDone() ? "Done" : "Line";
+  // Com a praça da bobina interditada, quem foi tirado de lá só fala disso.
+  const away = cityVillagers().some((villager) => villager.id === id && villager.evacuated);
+  const when = away ? "Away" : isPondQuestDone() ? "Done" : "Line";
   return openNpcTalk(root, {
     nameKey: `campaign.villager.${id}.Name`,
     choicesKey: `campaign.villager.${id}.Name`,

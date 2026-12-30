@@ -1,6 +1,8 @@
 // Arte procedural do Bosque dos Sussurros (fase 2 da campanha).
 // Tudo é desenhado em blocos de pixel para combinar com o resto da arena.
-import { EMPTY, TILE_SIZE, WALL } from "../shared/constants.js";
+import { CRATE, EMPTY, TILE_SIZE, WALL } from "../shared/constants.js";
+import { boulder, floor, layer, piece, place } from "./props.js";
+import { R, castShadow, clamp, fbm, hash as rand, noise, sculpt } from "./sculpt.js";
 
 const px = (context, color, x, y, width, height) => {
   context.fillStyle = color;
@@ -21,86 +23,17 @@ function makeCanvas(width, height) {
   return [canvas, context];
 }
 
-// Folhagem noturna: do contorno mais escuro até o brilho das folhas no topo.
-const LEAVES = ["#06161a", "#0c2629", "#123634", "#18473d", "#1f5a46", "#2a6f4f", "#3b875a", "#5aa56a", "#8fd08a"];
-const spriteCache = new Map();
-
-/**
- * Gera uma copa/arbusto em blocos de 4px. `shape` devolve a luz (0..1) de cada
- * ponto ou -1 quando o ponto fica fora da folhagem.
- */
-function foliageSprite(key, width, height, shape, seed = 0) {
-  const cached = spriteCache.get(key);
-  if (cached) return cached;
-  const cell = 4;
-  const columns = Math.ceil(width / cell);
-  const rows = Math.ceil(height / cell);
-  const light = [];
-  for (let row = 0; row < rows; row += 1) {
-    for (let column = 0; column < columns; column += 1) {
-      light.push(shape(column * cell + cell / 2, row * cell + cell / 2));
-    }
-  }
-  const inside = (column, row) => column >= 0 && row >= 0 && column < columns && row < rows && light[row * columns + column] >= 0;
-  const [canvas, context] = makeCanvas(width, height);
-  for (let row = 0; row < rows; row += 1) {
-    for (let column = 0; column < columns; column += 1) {
-      const value = light[row * columns + column];
-      if (value < 0) continue;
-      const edge = !inside(column - 1, row) || !inside(column + 1, row) || !inside(column, row - 1) || !inside(column, row + 1);
-      const noise = hash(column + seed * 13, row - seed * 7);
-      let index;
-      if (edge) index = 0;
-      else {
-        index = Math.round(1 + Math.max(0, Math.min(1, value + (noise - 0.5) * 0.35)) * 6);
-        // Sombras entre os tufos de folhas.
-        if (!inside(column, row + 2) && noise < 0.5) index = Math.max(1, index - 2);
-      }
-      px(context, LEAVES[index], column * cell, row * cell, cell, cell);
-      if (!edge && value > 0.55 && noise > 0.86) px(context, LEAVES[8], column * cell + 1, row * cell, 2, 2);
-      if (!edge && noise < 0.035) px(context, "#7ff6e4", column * cell + 1, row * cell + 1, 2, 2);
-    }
-  }
-  spriteCache.set(key, canvas);
-  return canvas;
-}
-
-function blobShape(blobs) {
-  return (x, y) => {
-    let best = -1;
-    for (const blob of blobs) {
-      const dx = x - blob.x, dy = y - blob.y;
-      if (dx * dx + dy * dy > blob.r * blob.r) continue;
-      // Luz vindo de cima à esquerda, cada tufo com o seu próprio volume.
-      const lx = x - (blob.x - blob.r * 0.4), ly = y - (blob.y - blob.r * 0.45);
-      best = Math.max(best, 1 - Math.hypot(lx, ly) / (blob.r * 1.55));
-    }
-    return best;
-  };
-}
+// Cores do bosque: verde fundo puxado para o azul, terra úmida e musgo aceso.
+const LEAF = ["#0c2436", "#123f43", "#1b5c4c", "#2c7d55", "#55a862", "#a8dc7c"];
+const LEAF2 = ["#0e2a3c", "#164a4e", "#20685c", "#379068", "#6cbc7c", "#bceaa0"];
+const HEDGE = ["#081a2e", "#0e2f3a", "#154a46", "#216a50", "#3a8a58", "#68b468"];
+const HEDGE2 = ["#0a1c30", "#103440", "#18524e", "#287458", "#469462", "#7cc080"];
+const GROUND = ["#12303a", "#184340", "#205748", "#2b6b4e", "#3f8656", "#74b868"];
+const EARTH = ["#2c2030", "#46343c", "#5e4a46", "#78624f", "#947e60", "#c0a87c"];
 
 function canopySprite(seed) {
   const variant = Math.floor(seed * 4);
-  return foliageSprite(`canopy-${variant}`, 64, 60, (() => {
-    const j = (n) => (hash(variant * 3.1, n) - 0.5) * 5;
-    return blobShape([
-      { x: 32 + j(1), y: 34, r: 19 },
-      { x: 19 + j(2), y: 27 + j(3), r: 13 },
-      { x: 45 + j(4), y: 26 + j(5), r: 13 },
-      { x: 32 + j(6), y: 15, r: 12 },
-      { x: 17 + j(7), y: 41, r: 10 },
-      { x: 47 + j(8), y: 41, r: 10 },
-    ]);
-  })(), variant);
-}
-
-function hedgeSprite(width, height, variant) {
-  return foliageSprite(`hedge-${width}x${height}-${variant}`, width, height, (x, y) => {
-    const bump = Math.sin((x + variant * 11) * 0.42) * 3 + Math.sin((x + variant * 5) * 0.17) * 2;
-    const top = 5 + bump;
-    if (y < top) return -1;
-    return 0.75 - (y - top) / height;
-  }, variant + 9);
+  return sculpt(`forest-canopy:${variant}`, 88, 80, (s) => s.foliage(44, 40, 38, 34, variant % 2 ? LEAF2 : LEAF, { seed: 30 + variant * 7, clump: 12 }));
 }
 
 // Células onde ficam as árvores (vazias no layout da fase, servem de esconderijo).
@@ -124,7 +57,7 @@ export function drawForestCanopies(context, grid, columns, rows, time = 0, occup
     // Balanço leve de vento, em passos de pixel.
     const sway = Math.round(Math.sin(time * 0.9 + seed * 6) * 1.2);
     context.globalAlpha = covered ? 0.38 : 1;
-    context.drawImage(canopySprite(seed), centerX - 32 + sway, centerY - 36);
+    canopySprite(seed).draw(context, centerX - 44 + sway, centerY - 46);
   }
   context.globalAlpha = 1;
 }
@@ -136,170 +69,109 @@ const PATH_CELLS = new Set([
 ]);
 const isPath = (x, y) => PATH_CELLS.has(`${x},${y}`);
 
-function drawPath(context, x, y) {
-  const left = x * TILE_SIZE, top = y * TILE_SIZE;
-  const cell = 4;
-  for (let row = 0; row < 10; row += 1) {
-    for (let column = 0; column < 10; column += 1) {
-      const noise = hash(x * 10 + column, y * 10 + row);
-      const nearLeft = column < 2 && !isPath(x - 1, y), nearRight = column > 7 && !isPath(x + 1, y);
-      const nearTop = row < 2 && !isPath(x, y - 1), nearBottom = row > 7 && !isPath(x, y + 1);
-      const edge = nearLeft || nearRight || nearTop || nearBottom;
-      if (edge && noise < 0.55) continue;
-      const color = edge ? "#25302b" : noise < 0.18 ? "#2b3530" : noise > 0.9 ? "#4a4a3d" : "#353d35";
-      px(context, color, left + column * cell, top + row * cell, cell, cell);
-      if (!edge && noise > 0.965) px(context, "#6e7268", left + column * cell + 1, top + row * cell + 1, 2, 2);
-    }
+/** Gramado do bosque com a trilha de terra de bordas irregulares, folhas caídas e raízes. */
+const GROUND_PAINT = (x, y) => {
+  // A borda da trilha ondula: a casa consultada é deslocada pelo ruído.
+  const wx = x + (noise(x / 11, y / 9, 61) - 0.5) * 17, wy = y + (noise(x / 9, y / 12, 67) - 0.5) * 17;
+  const on = isPath(Math.floor(wx / TILE_SIZE), Math.floor(wy / TILE_SIZE));
+  const ramp = on ? EARTH : GROUND;
+  let l = 0.52 + (fbm(x / 50, y / 38, 5) - 0.5) * 0.5 + (noise(x / 3.1, y / 2.2, 9) - 0.5) * 0.1;
+  if (on) {
+    const inner = isPath(Math.floor((wx - 4) / TILE_SIZE), Math.floor((wy - 4) / TILE_SIZE));
+    if (!inner) l -= 0.24;
+    const gx = Math.floor(x / 17), gy = Math.floor(y / 13), id = rand(gx, gy, 3), u = x - gx * 17 - 6, v = y - gy * 13 - 5;
+    if (id > 0.66 && Math.abs(u) + Math.abs(v) * 1.6 < 4) return EARTH[v < 0 ? 5 : v === 0 ? 4 : 1];
+  } else {
+    const gx = Math.floor(x / 9), gy = Math.floor(y / 8), id = rand(gx, gy, 12), u = x - gx * 9 - 1 - Math.floor(rand(gx, gy, 13) * 4), v = y - gy * 8 - 2;
+    if (id > 0.42 && v >= 0 && v < 4 && (v === 3 ? u === 1 || u === 2 : v === 2 ? u === 0 || u === 1 || u === 3 : v === 1 ? u === 0 || u === 2 || u === 4 : u === 2 || u === 4)) l += v < 2 ? 0.2 : -0.2;
+    // Folhas secas caídas.
+    const lx = Math.floor(x / 29), ly = Math.floor(y / 23), f = rand(lx, ly, 15), a = x - lx * 29 - 5 - Math.floor(rand(lx, ly, 16) * 18), b = y - ly * 23 - 5 - Math.floor(rand(lx, ly, 17) * 12);
+    if (f > 0.78 && Math.abs(a + b) < 3 && Math.abs(a - b) < 2) return ["#c8783c", "#e0a848", "#a8503c"][Math.floor(f * 97) % 3];
   }
-}
+  return ramp[Math.floor(clamp(l, 0, 0.999) * 6)];
+};
 
-function drawGlowMushrooms(context, left, top, seed) {
-  const spots = [[10, 26], [17, 30], [28, 24]].slice(0, 2 + Math.floor(seed * 2));
-  for (const [dx, dy] of spots) {
-    const glow = context.createRadialGradient(left + dx, top + dy - 2, 0, left + dx, top + dy - 2, 9);
-    glow.addColorStop(0, "rgba(96,240,255,.32)");
-    glow.addColorStop(1, "rgba(96,240,255,0)");
-    context.fillStyle = glow;
-    context.fillRect(left + dx - 9, top + dy - 11, 18, 18);
-    px(context, "#c9d6c4", left + dx - 1, top + dy - 1, 2, 4);
-    px(context, "#1d8fa4", left + dx - 4, top + dy - 4, 8, 3);
-    px(context, "#5fe9f2", left + dx - 3, top + dy - 5, 6, 2);
-    px(context, "#d4ffff", left + dx - 2, top + dy - 5, 2, 1);
-  }
-}
+const mushrooms = (count) => sculpt(`forest-mushrooms:${count}`, 40, 40, (s) => {
+  for (const [x, y, r] of [[10, 28, 4], [18, 33, 5.4], [28, 26, 3.6]].slice(0, count)) { s.limb(x, y - 1, 1.5, x, y + 3, 1.8, R.cream); s.shape(x - r, y - r - 1, x + r, y, (a, b) => ((a - x) / r) ** 2 + ((b - y) / r) ** 2 <= 1, (a, b) => 0.95 - (a - x + r) / (r * 4) - (b - y + r) / (r * 5), R.cyan); s.px(x - 1, y - 3, "#ffffff").px(x + 2, y - 2, R.cyan[5]); }
+});
+const flowers = (kind) => sculpt(`forest-flowers:${kind}`, 40, 40, (s) => {
+  const ramp = [R.purple, R.gold, R.pink][kind];
+  for (const [x, y] of [[9, 14], [26, 11], [19, 29]]) { s.line(x, y + 2, x - 1, y + 7, LEAF[1]).line(x + 1, y + 6, x + 3, y + 4, LEAF[4]); s.ball(x - 2, y, 1.8, 1.8, ramp, { shine: false }).ball(x + 2, y, 1.8, 1.8, ramp, { shine: false }).ball(x, y - 2, 1.8, 1.8, ramp, { shine: false }).ball(x, y + 2, 1.8, 1.8, ramp, { shine: false, out: null }); s.rect(x - 1, y - 1, 2, 2, R.gold[5]); }
+});
+const fern = (kind) => sculpt(`forest-fern:${kind}`, 40, 40, (s) => {
+  for (const [dx, dy] of [[-12, -5], [-8, -12], [0, -15], [8, -12], [12, -5]]) { const x = 20, y = 32; for (let i = 0; i <= 10; i += 1) { const t = i / 10, px0 = x + dx * t, py0 = y + dy * Math.sin(t * 1.9) * 1.05; s.px(px0, py0, LEAF[1]).px(px0, py0 - 1, LEAF2[t > 0.6 ? 5 : 4]); if (i % 2) s.px(px0 + (dx > 0 ? 1 : -1), py0 - 2, LEAF2[3]).px(px0, py0 + 1, LEAF[2]); } }
+  s.outline(LEAF[0]);
+});
 
-function drawFlowers(context, left, top, seed) {
-  const colors = seed < 0.5 ? ["#b48bff", "#efe1ff"] : ["#ffd86c", "#fff6c8"];
-  for (const [dx, dy] of [[9, 12], [26, 9], [18, 27], [31, 30]].slice(0, 3)) {
-    px(context, "#245b3f", left + dx, top + dy + 2, 1, 4);
-    px(context, colors[0], left + dx - 1, top + dy, 3, 3);
-    px(context, colors[1], left + dx, top + dy + 1, 1, 1);
-  }
-}
-
-function drawGrassTuft(context, left, top, seed) {
-  const baseX = left + 10 + Math.floor(seed * 16), baseY = top + 30;
-  for (const [dx, height, color] of [[0, 9, "#2f7a5a"], [3, 13, "#4aa173"], [6, 8, "#2f7a5a"], [8, 11, "#6cc58e"], [-3, 6, "#24614a"]]) {
-    px(context, color, baseX + dx, baseY - height, 2, height);
-  }
-}
-
-function drawPebbles(context, left, top) {
-  for (const [dx, dy, w] of [[8, 28, 5], [15, 31, 4], [27, 12, 6]]) {
-    px(context, "#26343a", left + dx, top + dy + 1, w, 3);
-    px(context, "#5d6f76", left + dx, top + dy, w, 2);
-    px(context, "#93a8ad", left + dx + 1, top + dy, 2, 1);
-  }
-}
-
-/** Detalhes fixos do chão: trilha, sombras das copas, flores, cogumelos e pedrinhas. */
-export function drawForestGroundDetails(context, grid, columns, rows) {
-  for (let y = 1; y < rows - 1; y += 1) {
-    for (let x = 1; x < columns - 1; x += 1) {
-      if (isPath(x, y) && grid[y * columns + x] !== WALL) drawPath(context, x, y);
-    }
-  }
-  // Sombra projetada pelas árvores.
-  context.save();
-  context.fillStyle = "rgba(2,10,14,.34)";
-  for (const [x, y] of CANOPY_CELLS) {
-    if (!canopyVisible(grid, columns, rows, x, y)) continue;
-    context.beginPath();
-    context.ellipse(x * TILE_SIZE + 26, y * TILE_SIZE + 28, 26, 18, 0, 0, Math.PI * 2);
-    context.fill();
-  }
-  context.restore();
+/** Detalhes do chão: sombras das copas, flores, cogumelos e samambaias. */
+function drawForestGroundDetails(context, grid, columns, rows) {
+  floor(context, columns * TILE_SIZE, rows * TILE_SIZE, GROUND_PAINT, "forest");
+  for (const [x, y] of CANOPY_CELLS) if (canopyVisible(grid, columns, rows, x, y)) castShadow(context, x * TILE_SIZE + 26, y * TILE_SIZE + 26, 32, 20, 0.36);
   for (let y = 1; y < rows - 1; y += 1) {
     for (let x = 1; x < columns - 1; x += 1) {
       if (grid[y * columns + x] !== EMPTY || isPath(x, y)) continue;
-      const left = x * TILE_SIZE, top = y * TILE_SIZE;
-      const roll = hash(x * 3.1, y * 1.7);
-      const seed = hash(y, x);
-      if (roll < 0.16) drawGlowMushrooms(context, left, top, seed);
-      else if (roll < 0.38) drawFlowers(context, left, top, seed);
-      else if (roll < 0.68) drawGrassTuft(context, left, top, seed);
-      else if (roll < 0.8) drawPebbles(context, left, top);
+      const left = x * TILE_SIZE, top = y * TILE_SIZE, roll = hash(x * 3.1, y * 1.7), seed = hash(y, x);
+      if (roll < 0.2) {
+        const glow = context.createRadialGradient(left + 19, top + 28, 0, left + 19, top + 28, 22);
+        glow.addColorStop(0, "rgba(96,240,255,.36)"); glow.addColorStop(1, "rgba(96,240,255,0)");
+        context.fillStyle = glow; context.fillRect(left - 3, top + 6, 44, 44);
+        mushrooms(2 + Math.floor(seed * 2)).draw(context, left, top);
+      } else if (roll < 0.45) flowers(Math.floor(seed * 3)).draw(context, left, top);
+      else if (roll < 0.72) fern(0).draw(context, left, top);
     }
   }
-  // Escurece a grama junto à cerca para dar profundidade.
-  const width = columns * TILE_SIZE, height = rows * TILE_SIZE;
-  const shade = context.createLinearGradient(0, TILE_SIZE, 0, TILE_SIZE * 1.6);
-  shade.addColorStop(0, "rgba(0,8,10,.45)");
-  shade.addColorStop(1, "rgba(0,8,10,0)");
-  context.fillStyle = shade;
-  context.fillRect(TILE_SIZE, TILE_SIZE, width - TILE_SIZE * 2, TILE_SIZE * 0.6);
 }
 
 /** Toco destrutível com raízes, casca, anéis e musgo. */
-export function drawForestStump(context, left, top, x, y) {
-  const variant = Math.floor(hash(x * 2.3, y * 4.1) * 3);
-  context.fillStyle = "rgba(0,0,0,.45)";
-  context.beginPath(); context.ellipse(left + 21, top + 33, 17, 5, 0, 0, Math.PI * 2); context.fill();
-  // Raízes.
-  px(context, "#2b1d16", left + 3, top + 28, 8, 4); px(context, "#5a3b26", left + 4, top + 28, 6, 2);
-  px(context, "#2b1d16", left + 29, top + 29, 9, 4); px(context, "#5a3b26", left + 30, top + 29, 6, 2);
-  px(context, "#2b1d16", left + 15, top + 32, 6, 4); px(context, "#5a3b26", left + 16, top + 32, 4, 2);
-  // Casca lateral.
-  px(context, "#24170f", left + 6, top + 16, 28, 17);
-  px(context, "#4a3020", left + 7, top + 17, 26, 15);
-  for (const dx of [9, 14, 20, 26, 30]) px(context, hash(dx, x + y) > 0.5 ? "#3a251a" : "#644129", left + dx, top + 19, 2, 12);
-  px(context, "#7c5434", left + 8, top + 18, 2, 12);
-  // Topo cortado com anéis.
-  context.fillStyle = "#2a1b12"; context.beginPath(); context.ellipse(left + 20, top + 16, 15, 9, 0, 0, Math.PI * 2); context.fill();
-  context.fillStyle = "#8a5f35"; context.beginPath(); context.ellipse(left + 20, top + 15, 14, 8, 0, 0, Math.PI * 2); context.fill();
-  context.fillStyle = "#c79a57"; context.beginPath(); context.ellipse(left + 20, top + 15, 11, 6, 0, 0, Math.PI * 2); context.fill();
-  context.strokeStyle = "#9a6d3c"; context.lineWidth = 1;
-  context.beginPath(); context.ellipse(left + 20, top + 15, 7.5, 4, 0, 0, Math.PI * 2); context.stroke();
-  context.beginPath(); context.ellipse(left + 20, top + 15, 4, 2, 0, 0, Math.PI * 2); context.stroke();
-  px(context, "#e5c07a", left + 12, top + 11, 5, 1);
-  if (variant === 1) px(context, "#5a3a22", left + 20, top + 10, 1, 6); // rachadura
-  // Musgo em um dos lados.
-  const mossX = variant === 2 ? left + 23 : left + 6;
-  px(context, "#2e6b45", mossX, top + 10, 11, 4); px(context, "#56a865", mossX + 1, top + 9, 8, 2);
-  px(context, "#8fd08a", mossX + 3, top + 9, 2, 1); px(context, "#2e6b45", mossX + 2, top + 14, 3, 5);
-  if (variant === 0) {
-    px(context, "#c9d6c4", left + 32, top + 24, 2, 4);
-    px(context, "#5fe9f2", left + 30, top + 22, 6, 2);
-    px(context, "#d4ffff", left + 31, top + 22, 2, 1);
-  }
-}
+const stump = (variant) => piece(`forest-stump:${variant}`, (s) => {
+  for (const [x, y, dx] of [[10, 62, -5], [37, 62, 5], [21, 65, -1], [31, 65, 2]]) s.limb(x + (24 - x) * 0.3, y - 6, 4, x + dx, y + 1, 2, R.bark);
+  s.drum(24, 30, 15, 36, R.bark, { ry: 8, topRamp: R.sand, topLight: 0.5 });
+  for (let i = 0; i < 9; i += 1) { const x = 11 + i * 3 + Math.floor(hash(i, variant) * 2); for (let y = 47; y < 63; y += 1) if (s.alpha(x, y) && hash(i, Math.floor(y / 5) + variant) > 0.3) s.px(x + (y % 7 > 4 ? 1 : 0), y, R.bark[i % 2 ? 1 : 4]); }
+  // Anéis do tronco, a rachadura e o miolo.
+  for (const [rx, ry] of [[14.4, 7.4], [10, 5], [6, 3], [2.4, 1.2]]) for (let i = 0; i < 90; i += 1) { const a = (i / 90) * Math.PI * 2; s.px(24 + Math.cos(a) * rx + noise(i / 9, rx, variant) - 0.5, 38 + Math.sin(a) * ry, rx > 14 ? R.bark[4] : R.sand[1]); }
+  s.path([[24, 38], [28, 41], [31, 45]], R.bark[0]);
+  const side = variant === 2 ? 34 : 13;
+  s.foliage(side, 36, 8, 5, R.moss, { seed: variant + 3, clump: 3.4, out: R.moss[0] }); s.limb(side, 40, 2, side + 1, 48, 1.2, R.moss, { out: null });
+  if (variant === 0) for (const [x, y, r] of [[37, 52, 4], [33, 58, 3]]) { s.shape(x - r, y - r, x + r, y + 1, (a, b) => ((a - x) / r) ** 2 + ((b - y) / r) ** 2 <= 1, (a, b) => 0.95 - (b - y + r) / 9, R.cyan); }
+  if (variant === 1) { s.limb(36, 48, 2.4, 42, 38, 1.4, R.bark); s.foliage(43, 34, 5, 4, LEAF2, { seed: 5, clump: 2.8 }); }
+});
 
 /** Pedra antiga com musgo e um cristal de carga: o pilar indestrutível do bosque. */
-export function drawForestPillar(context, left, top, x, y) {
-  const variant = Math.floor(hash(x * 1.9, y * 3.7) * 3);
-  context.fillStyle = "rgba(0,0,0,.5)";
-  context.beginPath(); context.ellipse(left + 21, top + 34, 19, 6, 0, 0, Math.PI * 2); context.fill();
-  // Contorno e massa da pedra.
-  px(context, "#0d1418", left + 3, top + 6, 34, 30);
-  px(context, "#0d1418", left + 6, top + 3, 28, 36);
-  px(context, "#3c4a4f", left + 5, top + 7, 30, 28);
-  px(context, "#3c4a4f", left + 7, top + 5, 26, 32);
-  // Face iluminada e sombra.
-  px(context, "#5f7277", left + 7, top + 6, 24, 12);
-  px(context, "#7f949a", left + 9, top + 7, 14, 4);
-  px(context, "#2a3539", left + 6, top + 28, 28, 7);
-  px(context, "#2a3539", left + 30, top + 10, 4, 22);
-  // Rachaduras.
-  px(context, "#1a2226", left + 16, top + 18, 2, 8);
-  px(context, "#1a2226", left + 18, top + 25, 6, 2);
-  if (variant === 1) px(context, "#1a2226", left + 25, top + 12, 2, 7);
-  // Musgo escorrendo do topo.
-  px(context, "#2e6b45", left + 7, top + 4, 15, 4);
-  px(context, "#56a865", left + 8, top + 3, 11, 2);
-  px(context, "#2e6b45", left + 9, top + 8, 3, 6);
-  px(context, "#2e6b45", left + 18, top + 8, 2, 4);
-  px(context, "#8fd08a", left + 11, top + 3, 3, 1);
-  // Cristal de carga embutido.
-  const crystalX = variant === 2 ? left + 10 : left + 24;
-  px(context, "#0d1418", crystalX - 1, top + 16, 8, 12);
-  px(context, "#1d8fa4", crystalX, top + 17, 6, 10);
-  px(context, "#5fe9f2", crystalX + 1, top + 18, 3, 7);
-  px(context, "#d4ffff", crystalX + 1, top + 18, 1, 3);
-}
+const pillar = (variant) => boulder(`forest:${variant}`, ["#1c2438", "#2f3e50", "#46586a", "#647a86", "#8ea6a8", "#cfe0d2"], { seed: 11 + variant * 5, moss: R.moss, crystal: R.cyan });
 
-/** Folhagem da cerca do bosque (topo e laterais). */
-export function drawForestHedge(context, left, top, width, height, x, y) {
-  context.drawImage(hedgeSprite(width, height, (x * 7 + y * 3) % 4), left, top);
+/** Cerca viva: mata fechada em volta e uma paliçada de troncos. */
+function log(s, x, top, bottom, width) {
+  s.slab(x, top + 3, width, bottom - top - 3, R.bark, { r: 1, light: 0.52, fall: 0 });
+  for (let y = top + 7; y < bottom - 1; y += 1) { s.px(x + 1, y, R.bark[4]).px(x + 2, y, R.bark[4]).px(x + width - 2, y, R.bark[1]); if (hash(x, Math.floor(y / 4)) > 0.55) s.px(x + 4, y, R.bark[1]); }
+  s.ball(x + width / 2, top + 4, width / 2, 3, R.sand, { shine: false, bias: -0.15 }); s.px(x + width / 2, top + 4, R.bark[1]);
+}
+const borderTop = (width) => sculpt(`forest-top:${width}`, width, 44, (s) => {
+  for (let x = -6, i = 0; x < width + 20; x += 24, i += 1) s.foliage(x, 12 + (i % 3) * 2, 21, 17, i % 2 ? HEDGE : HEDGE2, { seed: i + 3, clump: 8 });
+  for (let x = 42, i = 0; x < width - 44; x += 10, i += 1) log(s, x, 17 + Math.floor(hash(i, 4) * 5), 41, 10);
+  for (const y of [27, 35]) { s.rect(40, y, width - 80, 2, R.sand[3]).rect(40, y + 2, width - 80, 1, R.bark[0]); for (let x = 44; x < width - 40; x += 5) s.px(x, y, R.sand[5]).px(x + 2, y + 1, R.sand[1]); }
+  for (let x = 58, i = 0; x < width - 50; x += 57, i += 1) s.foliage(x, 38, 11, 6, LEAF2, { seed: 40 + i, clump: 4 });
+});
+const borderSide = (height, right) => sculpt(`forest-side:${height}:${right}`, 50, height, (s) => {
+  for (let y = -4, i = 0; y < height + 20; y += 22, i += 1) s.foliage(right ? 27 : 19, y, 18, 18, (i + (right ? 1 : 0)) % 2 ? HEDGE : HEDGE2, { seed: i + (right ? 60 : 20), clump: 8 });
+});
+const borderBottom = (width) => sculpt(`forest-bottom:${width}`, width, 58, (s) => {
+  for (let x = 42, i = 0; x < width - 44; x += 10, i += 1) log(s, x, 14 + Math.floor(hash(i, 9) * 5), 58, 10);
+  s.rect(40, 27, width - 80, 2, R.sand[3]).rect(40, 29, width - 80, 1, R.bark[0]);
+  for (let x = -4, i = 0; x < width + 20; x += 25, i += 1) s.foliage(x, 52, 20, 14, i % 2 ? HEDGE2 : HEDGE, { seed: i + 80, clump: 7 });
+});
+
+/** Camada fixa do bosque. `cage` é a casa da jaula, que é desenhada à parte. */
+export function drawForestStatic(context, grid, columns, rows, cage) {
+  const width = columns * TILE_SIZE, height = rows * TILE_SIZE;
+  drawForestGroundDetails(context, grid, columns, rows);
+  const each = (paint) => { for (let y = 1; y < rows - 1; y += 1) for (let x = 1; x < columns - 1; x += 1) if (grid[y * columns + x] === WALL || (grid[y * columns + x] === CRATE && !(cage?.x === x && cage?.y === y))) paint(grid[y * columns + x], x * TILE_SIZE, y * TILE_SIZE, x, y); };
+  each((tile, left, top) => castShadow(context, left + 23, top + 35, tile === WALL ? 23 : 20, 7, 0.4));
+  context.fillStyle = "rgba(6,12,34,.34)"; context.fillRect(TILE_SIZE, TILE_SIZE, width - TILE_SIZE * 2, 7);
+  borderTop(width).draw(context, 0, 0);
+  each((tile, left, top, x, y) => { if (tile === WALL) place(context, pillar(Math.floor(hash(x * 1.9, y * 3.7) * 3)), left, top); else place(context, stump(Math.floor(hash(x * 2.3, y * 4.1) * 3)), left, top); });
+  borderSide(height, false).draw(context, -4, 0);
+  borderSide(height, true).draw(context, width - 46, 0);
+  layer(context, borderBottom(width), 0, height - 54, height - TILE_SIZE);
 }
 
 // --- Camada animada: feixes de luz, vagalumes, folhas e vinheta ---

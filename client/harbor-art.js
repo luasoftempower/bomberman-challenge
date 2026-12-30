@@ -3,9 +3,12 @@
 // tudo desenhado em blocos de pixel para combinar com o resto da arena.
 import { CRATE, TILE_SIZE, VOID, WALL } from "../shared/constants.js";
 import { BACKPACK_PIXELS } from "./components/pixel-icons.js";
+import { iconPiece } from "./fx.js";
+import { barrel, emblem, floor, miniContainer, place, plankFloor, waterFrame, woodCrate } from "./props.js";
+import { INK, R, castShadow, sculpt } from "./sculpt.js";
 
 const T = TILE_SIZE;
-const OUTLINE = "#0a1219";
+const OUTLINE = INK;
 
 const px = (context, color, x, y, width, height) => {
   context.fillStyle = color;
@@ -26,65 +29,9 @@ function makeCanvas(width, height) {
   return [canvas, context];
 }
 
-// Contêineres: base, luz do teto e sombra da face frontal.
-const CONTAINERS = [
-  { base: "#a84a3b", light: "#d06a52", dark: "#6c2b24", rib: "#8c3c30" },
-  { base: "#2f7f87", light: "#55a9aa", dark: "#1b4c55", rib: "#256870" },
-  { base: "#c29238", light: "#e6b95a", dark: "#7c5a20", rib: "#a67b2d" },
-  { base: "#3d5f91", light: "#6488bb", dark: "#223a5e", rib: "#324f7a" },
-  { base: "#557f45", light: "#7ba765", dark: "#304d29", rib: "#46693a" },
-];
-
-// ---------------------------------------------------------------- Piso do cais
-
-const PLANKS = ["#6c4930", "#775137", "#82593b", "#714c34", "#7d5639"];
-
-function drawDeckTile(context, left, top, x, y) {
-  const boardHeight = 8;
-  const boardLength = 80;
-  for (let i = 0; i < 5; i += 1) {
-    const row = y * 5 + i;
-    const by = top + i * boardHeight;
-    const offset = Math.floor(hash(row, 3) * boardLength);
-    let start = left - ((left + offset) % boardLength);
-    while (start < left + T) {
-      const end = start + boardLength;
-      const segX = Math.max(start, left);
-      const segW = Math.min(end, left + T) - segX;
-      const boardId = Math.floor((start + offset) / boardLength);
-      const toneSeed = hash(boardId, row);
-      px(context, PLANKS[Math.floor(toneSeed * PLANKS.length)], segX, by, segW, boardHeight - 1);
-      px(context, "rgba(255,222,170,.12)", segX, by, segW, 1);
-      px(context, "rgba(30,16,8,.22)", segX, by + boardHeight - 2, segW, 1);
-      px(context, "#24170f", segX, by + boardHeight - 1, segW, 1);
-      if (start >= left) {
-        // Emenda entre tábuas com pregos dos dois lados.
-        px(context, "#24170f", start, by, 1, boardHeight - 1);
-        px(context, "#c6a273", start + 2, by + 2, 1, 1);
-        px(context, "#c6a273", start + 2, by + 5, 1, 1);
-        if (start - 3 >= left) {
-          px(context, "#c6a273", start - 3, by + 2, 1, 1);
-          px(context, "#c6a273", start - 3, by + 5, 1, 1);
-        }
-      }
-      start = end;
-    }
-    // Veios da madeira.
-    const grain = hash(x * 5 + i, y + 17);
-    px(context, "rgba(38,20,10,.38)", left + 3 + grain * 26, by + 2 + Math.floor(grain * 4), 5 + grain * 6, 1);
-    if (grain > 0.55) px(context, "rgba(255,226,180,.10)", left + 30 - grain * 20, by + 4, 6, 1);
-  }
-  // Manchas de água e óleo para quebrar a repetição.
-  const wear = hash(x + 31, y * 7);
-  if (wear > 0.78) {
-    px(context, "rgba(14,38,52,.28)", left + 8, top + 18, 14, 6);
-    px(context, "rgba(14,38,52,.22)", left + 12, top + 15, 10, 12);
-    px(context, "rgba(150,220,235,.14)", left + 11, top + 17, 3, 1);
-  } else if (wear < 0.08) {
-    px(context, "rgba(8,8,10,.30)", left + 22, top + 24, 9, 5);
-    px(context, "rgba(120,70,160,.18)", left + 24, top + 25, 3, 1);
-  }
-}
+// Cores dos contêineres.
+const CONTAINERS = [R.red, R.teal, R.gold, R.blue, R.leaf];
+const DECK = plankFloor(R.darkwood, { board: 13, seed: 4, light: 0.6, wear: 0.12 });
 
 // Marca de pouso amarela e desbotada nos cantos onde os lutadores começam.
 function drawSpawnMarking(context, left, top, x, y, columns, rows) {
@@ -98,253 +45,90 @@ function drawSpawnMarking(context, left, top, x, y, columns, rows) {
   px(context, paint, l + s - arm, t + s - w, arm, w); px(context, paint, l + s - w, t + s - arm, w, arm);
 }
 
-// Meio-fio de concreto no cais quando a tábua encosta na poça central.
+/** Meio-fio de pedra em volta da poça: tampo claro, face molhada e faixas amarelas. */
 function drawQuayCurb(context, grid, columns, rows, left, top, x, y) {
-  const isWater = (cx, cy) => cx >= 0 && cy >= 0 && cx < columns && cy < rows && grid[cy * columns + cx] === VOID;
-  if (isWater(x, y + 1)) {
-    px(context, "#59636a", left, top + 33, T, 7);
-    px(context, "#8e989b", left, top + 33, T, 2);
-    px(context, "#3a4247", left, top + 39, T, 1);
-    px(context, "#e1b64a", left + 4, top + 35, 6, 2);
-    px(context, "#e1b64a", left + 22, top + 35, 6, 2);
-  }
-  if (isWater(x, y - 1)) {
-    px(context, "#59636a", left, top, T, 5);
-    px(context, "#8e989b", left, top + 3, T, 2);
-  }
-  if (isWater(x + 1, y)) {
-    px(context, "#59636a", left + 34, top, 6, T);
-    px(context, "#8e989b", left + 34, top, 2, T);
-  }
-  if (isWater(x - 1, y)) {
-    px(context, "#59636a", left, top, 6, T);
-    px(context, "#8e989b", left + 4, top, 2, T);
-  }
+  const water = (cx, cy) => cx >= 0 && cy >= 0 && cx < columns && cy < rows && grid[cy * columns + cx] === VOID;
+  const curb = (key, w, h, make) => sculpt(`curb:${key}`, w, h, make);
+  if (water(x, y + 1)) curb("s", T, 13, (s) => { s.slab(0, 0, T, 7, R.stone, { light: 0.74, r: 1 }); s.slab(0, 7, T, 6, R.stone, { light: 0.3, r: 1 }); s.rect(13, 1, 1, 6, R.stone[1]).rect(27, 1, 1, 6, R.stone[1]); s.rect(4, 2, 7, 3, R.gold[3]).rect(4, 2, 7, 1, R.gold[4]).rect(30, 2, 7, 3, R.gold[3]).rect(30, 2, 7, 1, R.gold[4]); }).draw(context, left, top + 32);
+  if (water(x, y - 1)) curb("n", T, 7, (s) => { s.slab(0, 0, T, 7, R.stone, { light: 0.7, r: 1 }); s.rect(20, 1, 1, 5, R.stone[1]); }).draw(context, left, top - 1);
+  const side = () => curb("v", 7, T, (s) => { s.slab(0, 0, 7, T, R.stone, { light: 0.7, r: 1 }); s.rect(1, 19, 5, 1, R.stone[1]); });
+  if (water(x + 1, y)) side().draw(context, left + 34, top);
+  if (water(x - 1, y)) side().draw(context, left - 1, top);
 }
 
 // ---------------------------------------------------------------- Contêineres
 
-function containerColor(seed) {
-  return CONTAINERS[Math.floor(seed * CONTAINERS.length) % CONTAINERS.length];
-}
+const pickRamp = (seed) => CONTAINERS[Math.floor(seed * CONTAINERS.length) % CONTAINERS.length];
 
-function drawStencil(context, left, top, color) {
-  // Pequeno raio estampado: a marca da Centelha.
-  px(context, color, left + 3, top, 3, 2);
-  px(context, color, left + 2, top + 2, 3, 2);
-  px(context, color, left + 1, top + 4, 5, 1);
-  px(context, color, left + 3, top + 5, 2, 2);
-  px(context, color, left + 2, top + 7, 2, 2);
-}
-
-// Contêiner deitado na horizontal, visto em 3/4: teto + face frontal com nervuras.
-function drawContainerH(context, left, top, width, height, palette) {
-  const roof = Math.round(height * 0.3);
-  px(context, OUTLINE, left, top, width, height);
-  px(context, palette.light, left + 1, top + 1, width - 2, roof);
-  px(context, "rgba(255,255,255,.16)", left + 1, top + 1, width - 2, 1);
-  for (let rx = left + 4; rx < left + width - 4; rx += 6) px(context, palette.base, rx, top + 3, 2, roof - 3);
-  px(context, palette.base, left + 1, top + roof + 1, width - 2, height - roof - 2);
-  for (let rx = left + 3; rx < left + width - 3; rx += 4) {
-    px(context, palette.rib, rx, top + roof + 2, 2, height - roof - 5);
-    px(context, palette.light, rx, top + roof + 2, 1, height - roof - 5);
-  }
-  px(context, palette.dark, left + 1, top + height - 4, width - 2, 3);
-  px(context, "rgba(0,0,0,.28)", left + 1, top + roof + 1, width - 2, 2);
-  // Portas com as travas verticais na ponta direita.
-  const door = left + width - 14;
-  px(context, palette.dark, door, top + roof + 2, 1, height - roof - 5);
-  px(context, "#c9cfd0", door + 4, top + roof + 3, 1, height - roof - 7);
-  px(context, "#c9cfd0", door + 9, top + roof + 3, 1, height - roof - 7);
-  px(context, "#3a4247", door + 3, top + roof + 9, 3, 2);
-  px(context, "#3a4247", door + 8, top + roof + 9, 3, 2);
-  if (width >= 60) {
-    px(context, "rgba(244,236,214,.75)", left + 8, top + roof + 6, 16, 5);
-    px(context, palette.dark, left + 10, top + roof + 8, 12, 1);
-    drawStencil(context, left + 28, top + roof + 4, "rgba(244,236,214,.65)");
-  }
-}
-
-// Contêiner na vertical (laterais da arena): teto comprido e face frontal curta.
-function drawContainerV(context, left, top, width, height, palette) {
-  const front = 11;
-  px(context, OUTLINE, left, top, width, height);
-  px(context, palette.light, left + 1, top + 1, width - 2, height - front - 1);
-  for (let ry = top + 4; ry < top + height - front - 2; ry += 5) {
-    px(context, palette.base, left + 3, ry, width - 6, 2);
-  }
-  px(context, "rgba(255,255,255,.16)", left + 1, top + 1, 1, height - front - 1);
-  px(context, palette.base, left + 1, top + height - front, width - 2, front - 1);
-  px(context, palette.dark, left + 1, top + height - 3, width - 2, 2);
-  px(context, "#c9cfd0", left + 12, top + height - front + 2, 1, front - 5);
-  px(context, "#c9cfd0", left + width - 13, top + height - front + 2, 1, front - 5);
-  drawStencil(context, left + width / 2 - 4, top + 8, "rgba(244,236,214,.45)");
-}
-
-// Pilar interno: um contêiner curto empilhado sobre outro, numerado.
+/** Contêiner deitado: teto ondulado, frente com nervuras, portas com travas e cantoneiras de aço. */
+const longContainer = (w, h, ramp) => sculpt(`container-h:${w}:${ramp[3]}`, w, h, (s) => {
+  const roof = 15;
+  s.block(1, 1, w - 2, h - 2, ramp, { top: roof, r: 3, light: 0.46, topLight: 0.62 });
+  for (let x = 7; x < w - 6; x += 6) { s.rect(x, 4, 2, roof - 5, ramp[5]).rect(x + 2, 4, 1, roof - 5, ramp[2]); s.rect(x, roof + 5, 2, h - roof - 11, ramp[4]).rect(x + 2, roof + 5, 2, h - roof - 11, ramp[1]); }
+  s.slab(1, roof - 1, w - 2, 5, ramp, { light: 0.72, r: 1 }).slab(1, h - 7, w - 2, 6, ramp, { light: 0.34, r: 2 });
+  s.slab(w - 27, roof + 4, 22, h - roof - 10, ramp, { light: 0.52, r: 1, out: ramp[0] });
+  for (const x of [w - 22, w - 12]) { s.rect(x, roof + 5, 2, h - roof - 12, R.steel[4]).rect(x + 1, roof + 5, 1, h - roof - 12, R.steel[1]); s.slab(x - 1, roof + 10, 5, 3, R.iron, { r: 1, out: null }); }
+  if (w > 70) { s.slab(10, roof + 6, 20, 11, R.cream, { r: 2, light: 0.72 }); for (const y of [9, 12]) s.rect(13, roof + y, y === 9 ? 14 : 9, 1, ramp[1]); emblem(s, "bolt", 42, roof + 11, R.cream[4]); }
+  for (const x of [0, w - 7]) for (const y of [0, roof - 2, h - 8]) { s.slab(x, y, 7, 8, R.steel, { r: 2, light: x ? 0.56 : 0.76 }); s.rect(x + 2, y + 3, 3, 2, INK); }
+});
+/** Contêiner em pé nas laterais: teto comprido e a porta curta na ponta. */
+const tallContainer = (h, ramp) => sculpt(`container-v:${h}:${ramp[3]}`, T, h, (s) => {
+  s.block(1, 1, T - 2, h - 2, ramp, { top: h - 16, r: 3, light: 0.4, topLight: 0.58 });
+  for (let y = 8; y < h - 20; y += 6) { s.rect(6, y, T - 12, 2, ramp[4]).rect(6, y + 2, T - 12, 1, ramp[1]); }
+  s.rect(5, 5, 1, h - 24, ramp[5]).rect(T - 6, 5, 1, h - 24, ramp[1]);
+  s.slab(12, h / 2 - 16, 16, 16, ramp, { r: 3, light: 0.68, out: ramp[0] }); emblem(s, "bolt", 20, h / 2 - 8, R.cream[4]);
+  for (const x of [13, 25]) s.rect(x, h - 13, 2, 8, R.steel[4]).rect(x + 1, h - 13, 1, 8, R.steel[1]);
+  for (const x of [0, T - 7]) for (const y of [0, h - 18, h - 8]) { s.slab(x, y, 7, 8, R.steel, { r: 2, light: x ? 0.56 : 0.76 }); s.rect(x + 2, y + 3, 3, 2, INK); }
+});
 function drawContainerPillar(context, left, top, x, y) {
-  const lower = containerColor(hash(x * 3, y * 5));
-  const upper = containerColor(hash(x * 7 + 1, y * 2 + 9));
-  px(context, OUTLINE, left + 1, top + 1, 38, 38);
-  // Bloco de baixo (face frontal grande).
-  px(context, lower.base, left + 2, top + 19, 36, 18);
-  for (let rx = left + 4; rx < left + 37; rx += 4) {
-    px(context, lower.rib, rx, top + 20, 2, 14);
-    px(context, lower.light, rx, top + 20, 1, 14);
-  }
-  px(context, lower.dark, left + 2, top + 34, 36, 3);
-  // Bloco de cima: teto + faixa frontal.
-  px(context, upper.light, left + 2, top + 2, 36, 9);
-  px(context, "rgba(255,255,255,.18)", left + 2, top + 2, 36, 1);
-  for (let rx = left + 5; rx < left + 36; rx += 6) px(context, upper.base, rx, top + 4, 2, 6);
-  px(context, upper.base, left + 2, top + 11, 36, 7);
-  px(context, upper.dark, left + 2, top + 16, 36, 2);
-  px(context, "rgba(0,0,0,.35)", left + 2, top + 18, 36, 2);
-  // Cantoneiras de aço e um número estampado.
-  for (const [cx, cy] of [[2, 2], [34, 2], [2, 33], [34, 33]]) px(context, "#9aa4a8", left + cx, top + cy, 4, 4);
-  const number = (x * 7 + y * 3) % 10;
-  px(context, "rgba(244,236,214,.8)", left + 15, top + 23, 10, 8);
-  px(context, lower.dark, left + 17 + (number % 3), top + 25, 2, 4);
-  px(context, lower.dark, left + 20, top + 25 + (number % 2), 3, 2);
+  place(context, miniContainer(pickRamp(hash(x * 3, y * 5)), pickRamp(hash(x * 7 + 1, y * 2 + 9)), ["bolt", "fish", "skull"][(x + y) % 3]), left, top);
 }
 
 // ---------------------------------------------------------------- Bordas
 
-function drawLampBase(context, left, top) {
-  px(context, "#2c343a", left, top, T, T);
-  px(context, "#4a545b", left + 2, top + 2, 36, 36);
-  for (let i = 0; i < 6; i += 1) {
-    px(context, i % 2 ? "#1a1d20" : "#e1b64a", left + 2 + i * 6, top + 34, 6, 4);
-  }
-  context.fillStyle = "rgba(0,0,0,.4)";
-  context.beginPath(); context.ellipse(left + 22, top + 24, 11, 5, 0, 0, Math.PI * 2); context.fill();
-  px(context, OUTLINE, left + 14, top + 6, 12, 20);
-  px(context, "#6c777d", left + 16, top + 8, 8, 16);
-  px(context, "#9aa4a8", left + 16, top + 8, 2, 16);
-  px(context, OUTLINE, left + 11, top + 3, 18, 8);
-  px(context, "#ffe9a6", left + 13, top + 5, 14, 4);
-  px(context, "#fff8dc", left + 15, top + 5, 6, 2);
-}
-
-function drawQuayEdge(context, left, top, x) {
-  // Borda de baixo: concreto do cais, faixa de perigo, cabeços e água do mar.
-  px(context, "#3d464c", left, top, T, 28);
-  px(context, "#59636a", left, top + 1, T, 24);
-  px(context, "#6c767c", left, top + 1, T, 2);
-  if ((x * 5) % 3 === 0) px(context, "#4c565c", left + 10 + (x % 3) * 6, top + 10, 12, 1);
-  for (let i = 0; i < 4; i += 1) px(context, i % 2 === x % 2 ? "#1a1d20" : "#e1b64a", left + i * 10, top, 10, 3);
-  px(context, "#20292e", left, top + 25, T, 3);
-  px(context, "#0a3e63", left, top + 28, T, 12);
-  px(context, "#11598a", left, top + 29, T, 3);
-  px(context, "#3fa6d6", left + (x * 11) % 30, top + 31, 7, 1);
-  px(context, "#3fa6d6", left + (x * 17 + 15) % 32, top + 36, 5, 1);
-  if (x % 3 === 1) {
-    // Cabeço de amarração.
-    context.fillStyle = "rgba(0,0,0,.35)";
-    context.beginPath(); context.ellipse(left + 21, top + 19, 9, 4, 0, 0, Math.PI * 2); context.fill();
-    px(context, OUTLINE, left + 13, top + 7, 14, 13);
-    px(context, "#2d3439", left + 14, top + 8, 12, 11);
-    px(context, "#56626a", left + 14, top + 8, 12, 3);
-    px(context, "#7d8a91", left + 16, top + 8, 4, 1);
-  } else if (x % 3 === 2) {
-    // Pneu de defensa pendurado na beira.
-    px(context, OUTLINE, left + 12, top + 22, 16, 12);
-    px(context, "#22272b", left + 13, top + 23, 14, 10);
-    px(context, "#3a4247", left + 13, top + 23, 14, 2);
-    px(context, "#0d1114", left + 17, top + 26, 6, 4);
-    px(context, "#b49a6a", left + 19, top + 15, 2, 8);
-  }
-}
+const lampBase = () => sculpt("harbor-lamp", T, T, (s) => {
+  s.slab(0, 0, T, T, R.stone, { light: 0.42, r: 3 }); s.slab(4, 4, 32, 26, R.stone, { light: 0.52, r: 3, out: R.stone[1] });
+  for (let i = 0; i < 6; i += 1) s.poly([[4 + i * 6, 38], [8 + i * 6, 32], [11 + i * 6, 32], [7 + i * 6, 38]], R.gold, 0.7, { out: null });
+  s.drum(20, 14, 6, 17, R.steel); s.ball(20, 11, 9, 7, R.gold, { bias: 0.3 }); s.shape(13, 4, 27, 12, (x, y) => ((x - 20) / 7) ** 2 + ((y - 8) / 3.4) ** 2 <= 1, () => 0.9, R.gold, { out: R.copper[1] });
+  s.rect(15, 6, 5, 1, "#ffffff").rect(14, 7, 3, 1, "#ffffff");
+});
+const quayEdge = (x) => sculpt(`quay-edge:${x}`, T, T, (s) => {
+  // Beira do cais: pedra, faixa de perigo e a face molhada até o mar.
+  s.put(waterFrame(T, 14, x % 4, { seed: 3 }), 0, 28);
+  s.slab(0, 0, T, 24, R.stone, { light: 0.56, r: 0, out: null, edge: 0 });
+  s.rect(0, 24, T, 1, R.stone[5]).rect(0, 25, T, 5, R.stone[1]).rect(0, 30, T, 1, INK);
+  for (let i = -1; i < 5; i += 1) s.poly([[i * 10 + (x % 2) * 5, 6], [i * 10 + (x % 2) * 5 + 4, 0], [i * 10 + (x % 2) * 5 + 9, 0], [i * 10 + (x % 2) * 5 + 5, 6]], R.gold, 0.62, { out: null });
+  s.rect(0, 6, T, 1, INK); s.line(12 + (x % 3) * 6, 12, 17 + (x % 3) * 6, 20, R.stone[1]).line(39, 7, 39, 24, R.stone[1]);
+  if (x % 3 === 1) { s.ball(22, 21, 10, 3, R.iron, { bias: -0.4, shine: false, out: null }); s.drum(20, 8, 6, 13, R.iron, { ry: 2 }); s.ball(20, 9, 9, 4.6, R.steel); }
+  else if (x % 3 === 2) { s.limb(20, 12, 1.2, 20, 23, 1.2, R.sand); s.ball(20, 28, 9, 8, R.iron); s.ball(20, 28, 4, 3.4, R.water, { bias: -0.2, shine: false }); }
+});
 
 function drawBorder(context, grid, columns, rows) {
   // Cantos com postes de luz.
-  for (const [x, y] of [[0, 0], [columns - 1, 0], [0, rows - 1], [columns - 1, rows - 1]]) drawLampBase(context, x * T, y * T);
-
+  for (const [x, y] of [[0, 0], [columns - 1, 0], [0, rows - 1], [columns - 1, rows - 1]]) lampBase().draw(context, x * T, y * T);
   // Linha de cima: fileira de contêineres de comprimentos variados.
-  let x = 1;
-  let index = 0;
-  while (x < columns - 1) {
-    const remaining = columns - 1 - x;
-    const length = remaining <= 3 ? remaining : (index % 3 === 1 ? 3 : 2);
-    drawContainerH(context, x * T, 0, length * T, T, CONTAINERS[(index * 2 + 1) % CONTAINERS.length]);
+  for (let x = 1, index = 0; x < columns - 1; index += 1) {
+    const remaining = columns - 1 - x, length = remaining <= 3 ? remaining : (index % 3 === 1 ? 3 : 2);
+    longContainer(length * T, T, CONTAINERS[(index * 2 + 1) % CONTAINERS.length]).draw(context, x * T, 0);
     x += length;
-    index += 1;
   }
-
   // Laterais: contêineres em pé.
-  for (const column of [0, columns - 1]) {
-    let y = 1;
-    let sideIndex = column ? 2 : 0;
-    while (y < rows - 1) {
-      const remaining = rows - 1 - y;
-      const length = remaining <= 3 ? remaining : (sideIndex % 2 ? 3 : 2);
-      drawContainerV(context, column * T, y * T, T, length * T, CONTAINERS[(sideIndex * 3 + 2) % CONTAINERS.length]);
-      y += length;
-      sideIndex += 1;
-    }
+  for (const column of [0, columns - 1]) for (let y = 1, index = column ? 2 : 0; y < rows - 1; index += 1) {
+    const remaining = rows - 1 - y, length = remaining <= 3 ? remaining : (index % 2 ? 3 : 2);
+    tallContainer(length * T, CONTAINERS[(index * 3 + 2) % CONTAINERS.length]).draw(context, column * T, y * T);
+    y += length;
   }
-
   // Linha de baixo: beira do cais.
-  for (let bx = 1; bx < columns - 1; bx += 1) drawQuayEdge(context, bx * T, (rows - 1) * T, bx);
+  for (let bx = 1; bx < columns - 1; bx += 1) quayEdge(bx).draw(context, bx * T, (rows - 1) * T);
 }
 
 // ---------------------------------------------------------------- Caixas
 
-function drawWoodCrate(context, left, top, variant) {
-  const l = left + 4, t = top + 4;
-  context.fillStyle = "rgba(0,0,0,.35)";
-  context.fillRect(l + 3, t + 31, 32, 4);
-  px(context, OUTLINE, l, t, 32, 32);
-  // Tampa.
-  px(context, "#b88550", l + 1, t + 1, 30, 9);
-  px(context, "#d6a467", l + 1, t + 1, 30, 1);
-  px(context, "#8e6037", l + 1, t + 5, 30, 1);
-  // Face frontal com moldura escura.
-  px(context, "#5a3b23", l + 1, t + 10, 30, 21);
-  px(context, "#946238", l + 4, t + 12, 24, 17);
-  for (let py = t + 16; py < t + 29; py += 5) px(context, "#6e4729", l + 4, py, 24, 1);
-  if (variant === 0) {
-    // Travessa em X.
-    for (let i = 0; i < 17; i += 1) {
-      const sx = Math.round(l + 4 + i * 24 / 17);
-      px(context, "#5a3b23", sx, t + 12 + i, 3, 1);
-      px(context, "#5a3b23", l + 25 - (sx - l - 4), t + 12 + i, 3, 1);
-    }
-  } else {
-    // Estampa ciano da Centelha e cordas de amarração.
-    drawStencil(context, l + 12, t + 15, "rgba(120,232,236,.75)");
-    px(context, "#cbb184", l + 8, t + 1, 2, 30);
-    px(context, "#cbb184", l + 22, t + 1, 2, 30);
-    px(context, "#8c7550", l + 8, t + 10, 2, 1);
-    px(context, "#8c7550", l + 22, t + 10, 2, 1);
-  }
-  // Cantos de metal.
-  for (const [cx, cy] of [[1, 10], [28, 10], [1, 28], [28, 28]]) px(context, "#8fa0a6", l + cx, t + cy, 3, 3);
-}
-
-function drawBarrels(context, left, top) {
-  context.fillStyle = "rgba(0,0,0,.35)";
-  context.fillRect(left + 6, top + 34, 30, 4);
-  for (const [bx, color, light, dark] of [[5, "#8e5f36", "#b88550", "#5a3b23"], [20, "#7d5232", "#a8763f", "#4e331f"]]) {
-    const l = left + bx, t = top + 7;
-    px(context, OUTLINE, l, t, 16, 29);
-    px(context, color, l + 1, t + 4, 14, 24);
-    px(context, light, l + 2, t + 4, 3, 24);
-    px(context, dark, l + 12, t + 4, 3, 24);
-    px(context, "#20292e", l + 1, t + 11, 14, 2);
-    px(context, "#20292e", l + 1, t + 20, 14, 2);
-    // Tampa oval.
-    px(context, dark, l + 1, t + 1, 14, 4);
-    px(context, light, l + 2, t + 1, 12, 2);
-    px(context, "#20292e", l + 9, t + 2, 3, 1);
-  }
-  drawStencil(context, left + 8, top + 21, "rgba(244,236,214,.6)");
-}
-
 function drawCargo(context, left, top, x, y) {
-  const variant = Math.floor(hash(x * 13 + 5, y * 11 + 3) * 5);
-  if (variant === 4) drawBarrels(context, left, top);
-  else drawWoodCrate(context, left, top, variant % 2);
+  const variant = Math.floor(hash(x * 13 + 5, y * 11 + 3) * 6);
+  if (variant === 5) place(context, barrel("harbor", R.wood, { mark: "bolt" }), left, top);
+  else if (variant === 4) place(context, barrel("harbor-blue", R.blue, { hoop: R.gold }), left, top);
+  else place(context, woodCrate(variant, R.wood, variant === 2 ? "bolt" : null), left, top);
 }
 
 // ---------------------------------------------------------------- Camada estática
@@ -352,10 +136,10 @@ function drawCargo(context, left, top, x, y) {
 export function drawHarborStatic(context, grid, columns, rows) {
   const border = (x, y) => x === 0 || y === 0 || x === columns - 1 || y === rows - 1;
   // 1) Tábuas por todo o pátio interno.
+  floor(context, columns * T, rows * T, DECK, "harbor");
   for (let y = 1; y < rows - 1; y += 1) {
     for (let x = 1; x < columns - 1; x += 1) {
       if (grid[y * columns + x] === VOID) continue;
-      drawDeckTile(context, x * T, y * T, x, y);
       drawSpawnMarking(context, x * T, y * T, x, y, columns, rows);
       drawQuayCurb(context, grid, columns, rows, x * T, y * T, x, y);
     }
@@ -425,13 +209,11 @@ export function drawHarborWaterDetails(context, grid, columns, rows, time) {
   context.beginPath(); context.ellipse(cx + 2, cy + 9, 11, 4, 0, 0, Math.PI * 2); context.fill();
   context.fillStyle = "rgba(200,240,255,.5)";
   context.beginPath(); context.ellipse(cx, cy + 6, 12 + Math.sin(time * 2) * 2, 3, 0, 0, Math.PI * 2); context.fill();
-  px(context, OUTLINE, cx - 8, cy - 4, 16, 11);
-  px(context, "#e0473a", cx - 7, cy - 3, 14, 9);
-  px(context, "#f4f0e4", cx - 3, cy - 3, 6, 9);
-  px(context, "#ff7a62", cx - 7, cy - 3, 14, 2);
-  px(context, OUTLINE, cx - 1 + tilt, cy - 14, 2, 11);
+  sculpt("harbor-buoy", 30, 36, (s) => {
+    s.ball(15, 26, 11, 8, R.red); s.shape(4, 24, 26, 30, (x, y) => ((x - 15) / 11) ** 2 + ((y - 26) / 8) ** 2 <= 1, (x) => 0.95 - (x - 4) / 40, R.white, { out: null });
+    s.poly([[10, 20], [20, 20], [17, 9], [13, 9]], R.steel, (x) => 0.85 - (x - 10) / 22); s.ball(15, 7, 3.6, 3.6, R.gold);
+  }).draw(context, cx - 15 + tilt, cy - 24);
   const blink = Math.sin(time * 4) > 0.2;
-  px(context, blink ? "#fff3a0" : "#6a5a2a", cx - 2 + tilt, cy - 17, 4, 4);
   if (blink) {
     context.save();
     context.globalCompositeOperation = "lighter";
@@ -524,231 +306,94 @@ export function drawHarborAmbience(context, width, height, time, { reducedMotion
 
 // ---------------------------------------------------------------- Robôs
 
-function kit(context, bob) {
-  const r = (color, left, top, width, height) => px(context, color, left, top + bob, width, height);
-  const round = (fill, left, top, width, height, radius, outline = OUTLINE) => {
-    context.beginPath();
-    context.roundRect(Math.round(left) - 0.5, Math.round(top + bob) - 0.5, width + 1, height + 1, radius);
-    context.fillStyle = outline; context.fill();
-    context.beginPath();
-    context.roundRect(Math.round(left) + 0.5, Math.round(top + bob) + 0.5, width - 1, height - 1, Math.max(0, radius - 1));
-    context.fillStyle = fill; context.fill();
-  };
-  return { r, round };
-}
-
-function facing(motion) {
-  const dir = motion.direction || "down";
-  return { dir, fx: dir === "left" ? -1 : dir === "right" ? 1 : 0, fy: dir === "up" ? -1 : dir === "down" ? 1 : 0 };
-}
-
-function groundShadow(context, x, y, width) {
-  context.fillStyle = "rgba(0,0,0,.4)";
-  context.beginPath(); context.ellipse(x, y + 15, width, 4, 0, 0, Math.PI * 2); context.fill();
+const poseOf = (motion) => (motion.moving ? Math.floor(motion.frame / 1.5) % 4 : 0);
+/** Quadro esculpido de um robô, com os pés no centro da base (48×64). */
+const robotPiece = (kind, dir, pose, make) => sculpt(`harbor-bot:${kind}:${dir}:${pose}`, 56, 66, (s) => {
+  const lift = [[0, 0], [2.4, 0], [0, 0], [0, 2.4]][pose], bob = pose % 2 ? -1 : 0;
+  make(s, { cx: 28, foot: 63, lift, bob, fx: dir === "side" ? 1 : 0, back: dir === "up" });
+});
+const viewOf = (motion) => { const dir = motion.direction || "down"; return { view: dir === "left" || dir === "right" ? "side" : dir, flip: dir === "left", fx: dir === "left" ? -1 : dir === "right" ? 1 : 0, fy: dir === "up" ? -1 : dir === "down" ? 1 : 0 }; };
+function drawBot(context, kind, x, y, motion, width, make) {
+  const { view, flip } = viewOf(motion);
+  castShadow(context, x, y + 15, width, 4, 0.4);
+  robotPiece(kind, view, poseOf(motion), make).draw(context, x - 28, y - 49, { flip });
 }
 
 // VIGIA-01: sentinela branca com um grande olho-holofote que varre o cais.
 function drawWatchBot(context, x, y, motion, time) {
-  const { dir, fx, fy } = facing(motion);
-  const step = motion.moving ? Math.sin(motion.frame * Math.PI / 3) : 0;
-  const bob = motion.moving ? (Math.abs(step) > 0.5 ? -1 : 0) : Math.round(Math.sin(time * 2.4) * 1);
-  const { r, round } = kit(context, bob);
-  groundShadow(context, x, y, 11);
-
+  const { fx, fy } = viewOf(motion);
   // Cone do holofote no chão, varrendo para os lados.
-  const sweep = Math.sin(time * 1.7) * 0.35;
-  const angle = Math.atan2(fy || (fx ? 0 : 1), fx) + sweep;
-  const ox = x + fx * 3, oy = y - 22 + bob;
+  const angle = Math.atan2(fy || (fx ? 0 : 1), fx) + Math.sin(time * 1.7) * 0.35, ox = x + fx * 3, oy = y - 22;
   context.save();
   context.globalCompositeOperation = "lighter";
   const beam = context.createRadialGradient(ox, oy, 3, ox, oy, 74);
-  beam.addColorStop(0, "rgba(140,250,255,.30)");
+  beam.addColorStop(0, "rgba(140,250,255,.34)");
   beam.addColorStop(1, "rgba(140,250,255,0)");
   context.fillStyle = beam;
   context.beginPath(); context.moveTo(ox, oy); context.arc(ox, oy, 74, angle - 0.3, angle + 0.3); context.closePath(); context.fill();
   context.restore();
-
-  // Pernas curtas que se alternam.
-  for (const [side, lift] of [[-1, Math.max(0, step) * 2], [1, Math.max(0, -step) * 2]]) {
-    const lx = x + (side < 0 ? -7 : 2);
-    px(context, OUTLINE, lx, y + 2 - lift, 6, 11);
-    px(context, "#8fa2a6", lx + 1, y + 3 - lift, 4, 7);
-    px(context, OUTLINE, lx - 1, y + 10 - lift, 8, 5);
-    px(context, "#2f8c95", lx, y + 11 - lift, 6, 3);
-    px(context, "#7ff6ff", lx + 1, y + 11 - lift, 2, 1);
-  }
-  // Braços.
-  const swing = motion.moving ? Math.round(step * 2) : 0;
-  round("#b9c8c6", x - 13, y - 10 + swing, 5, 11, 2);
-  round("#b9c8c6", x + 8, y - 10 - swing, 5, 11, 2);
-  r("#2f8c95", x - 12, y - 1 + swing, 3, 2); r("#2f8c95", x + 9, y - 1 - swing, 3, 2);
-  // Tronco.
-  round("#dde7e3", x - 9, y - 12, 18, 16, 5);
-  r("#f6fbf8", x - 6, y - 11, 10, 2);
-  r("#2f8c95", x - 8, y - 3, 16, 3);
-  r("#1d5f68", x - 8, y, 16, 1);
-  const core = 0.5 + Math.sin(time * 5) * 0.5;
-  r(core > 0.5 ? "#a8fbff" : "#4fd8e2", x - 2, y - 9, 4, 4);
-  r("#b9c8c6", x - 7, y + 1, 14, 2);
-  // Pescoço e cabeça em domo.
-  r(OUTLINE, x - 3, y - 15, 6, 4); r("#6c7d82", x - 2, y - 15, 4, 3);
-  const hx = x, hy = y - 24 + bob;
-  context.fillStyle = OUTLINE; context.beginPath(); context.arc(hx, hy, 11, 0, Math.PI * 2); context.fill();
-  context.fillStyle = "#e6eeea"; context.beginPath(); context.arc(hx, hy, 10, 0, Math.PI * 2); context.fill();
-  context.fillStyle = "#c3d1ce"; context.beginPath(); context.arc(hx, hy + 2, 9, 0.1, Math.PI - 0.1); context.fill();
-  px(context, "#ffffff", hx - 6, hy - 7, 4, 2);
-  px(context, "#2f8c95", hx - 10, hy + 3, 20, 3);
-  if (dir === "up") {
-    // De costas: grade de ventilação.
-    for (let i = 0; i < 3; i += 1) px(context, "#7f9194", hx - 5, hy - 3 + i * 3, 10, 1);
-  } else {
-    const ex = hx + fx * 4;
-    context.fillStyle = OUTLINE; context.beginPath(); context.arc(ex, hy - 1, 6, 0, Math.PI * 2); context.fill();
-    context.fillStyle = "#123a46"; context.beginPath(); context.arc(ex, hy - 1, 5, 0, Math.PI * 2); context.fill();
-    context.fillStyle = "#5ff0fa"; context.beginPath(); context.arc(ex + fx, hy - 1 + Math.max(0, fy), 3, 0, Math.PI * 2); context.fill();
-    px(context, "#e9ffff", ex + fx - 2, hy - 4, 2, 2);
-  }
-  // Antena com sinalizador vermelho piscando.
-  r(OUTLINE, x + 4, y - 38, 2, 6);
-  const beacon = Math.sin(time * 6) > 0;
-  r(beacon ? "#ff5566" : "#6a1d27", x + 3, y - 40, 4, 3);
-  if (beacon) r("#ffd0d6", x + 4, y - 40, 1, 1);
+  drawBot(context, "watch", x, y, motion, 13, (s, { cx, foot, lift, bob, fx: side, back }) => {
+    for (const [i, dx] of [[0, -5], [1, 5]]) { s.limb(cx + dx, foot - 12, 2.6, cx + dx, foot - 5 - lift[i], 2.4, R.steel); s.ball(cx + dx + side * 2, foot - 2.4 - lift[i], 4.8, 3, R.teal); }
+    s.limb(cx + 10, foot - 23 + bob, 3, cx + 12 - side * 4, foot - 13 - lift[0], 3, R.white, { bias: -0.12 });
+    s.ball(cx, foot - 17 + bob, 10, 9.6, R.white, { power: 2.5 });
+    s.shape(cx - 9, foot - 14 + bob, cx + 9, foot - 10 + bob, (a, b) => ((a - cx) / 10) ** 2 + ((b - foot + 17 - bob) / 9.6) ** 2 <= 1, (a) => 0.85 - (a - cx + 9) / 26, R.teal, { out: null });
+    if (!back) { s.ball(cx + side * 3, foot - 19 + bob, 3.4, 3.4, R.cyan); }
+    s.limb(cx - 10, foot - 23 + bob, 3, cx - 12 + side * 6, foot - 13 - lift[1], 3, R.white);
+    s.limb(cx + 5, foot - 44 + bob, 1, cx + 7, foot - 53 + bob, 1, R.steel); s.ball(cx + 7, foot - 54 + bob, 2.6, 2.6, R.red);
+    s.ball(cx, foot - 35 + bob, 13, 12, R.white);
+    s.shape(cx - 13, foot - 31 + bob, cx + 13, foot - 27 + bob, (a, b) => ((a - cx) / 13) ** 2 + ((b - foot + 35 - bob) / 12) ** 2 <= 1, (a) => 0.85 - (a - cx + 13) / 36, R.teal, { out: null });
+    if (back) for (let i = 0; i < 3; i += 1) s.rect(cx - 6, foot - 41 + bob + i * 3, 12, 1, R.white[1]);
+    else { const ex = cx + side * 5; s.ball(ex, foot - 36 + bob, 7.4, 7.2, R.iron, { shine: false }); s.ball(ex, foot - 36 + bob, 5, 5, R.cyan); s.ball(ex + side, foot - 35 + bob, 1.8, 2, R.iron, { out: null, shine: false }); }
+  });
+  if (Math.sin(time * 6) > 0) { const bx = x + (fx < 0 ? -7 : 7); px(context, "#ffb0a8", bx - 1, y - 41, 2, 2); }
 }
 
 // CARGUEIRO-02: robô largo de esteiras, com uma caixa nas costas e fumaça no escape.
 function drawCargoBot(context, x, y, motion, time) {
-  const { dir, fx } = facing(motion);
-  const bob = motion.moving ? (Math.floor(motion.frame) % 2 ? -1 : 0) : 0;
-  const { r, round } = kit(context, bob);
-  groundShadow(context, x, y, 15);
-
+  const { fx } = viewOf(motion), pipeX = x + (fx < 0 ? 12 : -12);
+  drawBot(context, "cargo", x, y, motion, 17, (s, { cx, foot, bob, fx: side, back }) => {
+    s.limb(cx - 12, foot - 26 + bob, 2, cx - 12, foot - 36 + bob, 2, R.steel); s.ball(cx - 12, foot - 37 + bob, 3, 1.6, R.iron, { shine: false });
+    s.slab(cx - 16, foot - 12, 32, 12, R.iron, { r: 5, light: 0.42 });
+    for (let i = 0; i < 6; i += 1) s.rect(cx - 13 + i * 5, foot - 12, 2, 2, R.steel[3]).rect(cx - 11 + i * 5, foot - 2, 2, 2, R.steel[1]);
+    for (const dx of [-9, 0, 9]) s.ball(cx + dx, foot - 6, 3.8, 3.8, R.steel);
+    if (!back) s.block(cx - 8 - side * 6, foot - 41 + bob, 16, 15, R.wood, { top: 5, r: 2 });
+    s.block(cx - 14, foot - 30 + bob, 28, 20, R.gold, { top: 6, r: 4 });
+    for (let i = 0; i < 5; i += 1) s.poly([[cx - 13 + i * 6, foot - 11 + bob], [cx - 10 + i * 6, foot - 15 + bob], [cx - 7 + i * 6, foot - 15 + bob], [cx - 10 + i * 6, foot - 11 + bob]], R.iron, 0.2, { out: null });
+    if (back) { s.block(cx - 9, foot - 40 + bob, 18, 20, R.wood, { top: 6, r: 2 }); s.rect(cx - 1, foot - 40 + bob, 3, 20, R.cream[3]); return; }
+    s.slab(cx - 10 + side * 3, foot - 25 + bob, 20, 9, R.iron, { r: 3, light: 0.24 });
+    for (const dx of [-5, 4]) { s.slab(cx + dx - 1 + side * 3, foot - 23 + bob, 4, 5, R.gold, { r: 1, light: 0.8, out: null }); s.px(cx + dx + side * 3, foot - 22 + bob, "#fff"); }
+    s.ball(cx + 11, foot - 32 + bob, 2.6, 2.6, R.copper);
+    if (!side) for (const dx of [-7, 5]) s.slab(cx + dx, foot - 9, 3, 8, R.steel, { r: 1, light: 0.7 });
+  });
   // Fumaça saindo do escapamento.
-  const pipeX = x + (fx < 0 ? 8 : -11);
   for (let i = 0; i < 3; i += 1) {
-    const phase = (time * (motion.moving ? 1.6 : 0.8) + i / 3) % 1;
-    const size = 2 + Math.round(phase * 4);
-    context.fillStyle = `rgba(190,198,204,${(0.55 * (1 - phase)).toFixed(2)})`;
-    context.fillRect(Math.round(pipeX + phase * 5 * (fx || 1) - size / 2 + 1), Math.round(y - 20 - phase * 16 + bob), size, size);
-  }
-
-  // Esteiras com as garras correndo.
-  round("#353b40", x - 14, y + 3, 28, 12, 4);
-  const offset = motion.moving ? Math.floor(motion.frame) % 4 : 0;
-  for (let i = 0; i < 7; i += 1) px(context, "#646d73", x - 13 + ((i * 4 + offset) % 26), y + 4, 2, 2);
-  for (let i = 0; i < 7; i += 1) px(context, "#22272b", x - 13 + ((i * 4 + 26 - offset) % 26), y + 12, 2, 2);
-  for (const wx of [-8, 0, 8]) {
-    px(context, "#20262a", x + wx - 3, y + 6, 6, 6);
-    px(context, "#9aa4a8", x + wx - 2, y + 7, 4, 4);
-    px(context, "#3a4247", x + wx - 1, y + 8, 2, 2);
-  }
-
-  // Corpo de caixa com faixa de perigo.
-  round("#e1a53b", x - 12, y - 12, 24, 17, 3);
-  r("#ffd77a", x - 11, y - 11, 22, 2);
-  r("#b47a24", x - 11, y + 0, 22, 1);
-  for (let k = 0; k < 22; k += 6) {
-    r("#1c1c1c", x - 11 + k, y + 1, 3, 3);
-    r("#f2c64a", x - 8 + k, y + 1, 3, 3);
-  }
-  // Escapamento.
-  r(OUTLINE, pipeX - 1, y - 19, 5, 9); r("#5b646a", pipeX, y - 18, 3, 8); r("#2a3034", pipeX, y - 18, 3, 1);
-  // Caixa de carga presa nas costas.
-  const boxX = x - 6 - fx * 3;
-  round("#8a5a32", boxX, y - 21, 13, 10, 1);
-  r("#c08a52", boxX + 1, y - 20, 11, 2);
-  r("#cbb184", boxX + 5, y - 20, 2, 9);
-  r("#5c3b22", boxX + 1, y - 15, 11, 1);
-  // Giroflex âmbar no ombro.
-  const flash = Math.floor(time * 5) % 2 === 0;
-  r(OUTLINE, x + (fx < 0 ? -12 : 8), y - 15, 5, 4);
-  r(flash ? "#ffe16a" : "#8a6a1e", x + (fx < 0 ? -11 : 9), y - 14, 3, 2);
-  // Visor com dois olhos quadrados que piscam.
-  if (dir === "up") {
-    for (let i = 0; i < 3; i += 1) r("#9c6c22", x - 7, y - 8 + i * 3, 14, 1);
-  } else {
-    const vx = x - 8 + fx * 2;
-    r(OUTLINE, vx, y - 8, 16, 7);
-    r("#142630", vx + 1, y - 7, 14, 5);
-    const blink = Math.sin(time * 1.3) > 0.96;
-    const eyeH = blink ? 1 : 3;
-    const eyeY = blink ? y - 5 : y - 6;
-    r("#ffe16a", vx + 3 + fx, eyeY, 3, eyeH);
-    r("#ffe16a", vx + 10 + fx, eyeY, 3, eyeH);
-    if (!blink) { r("#fff8d0", vx + 3 + fx, eyeY, 1, 1); r("#fff8d0", vx + 10 + fx, eyeY, 1, 1); }
-  }
-  // Garfos de empilhadeira na frente quando olha para baixo.
-  if (dir === "down") {
-    r("#9aa4a8", x - 7, y + 4, 3, 4);
-    r("#9aa4a8", x + 4, y + 4, 3, 4);
+    const phase = (time * (motion.moving ? 1.6 : 0.8) + i / 3) % 1, size = 2 + Math.round(phase * 3);
+    sculpt(`puff:${size}`, 14, 14, (s) => s.ball(7, 7, size, size, R.white, { shine: false, out: R.white[0] })).draw(context, pipeX + phase * 5 * (fx || 1) - 7, y - 26 - phase * 18);
   }
 }
 
 // GUINDASTE-03: robô alto e vermelho, com um braço de guindaste e o gancho balançando.
 function drawCraneBot(context, x, y, motion, time) {
-  const { dir, fx } = facing(motion);
-  const step = motion.moving ? Math.sin(motion.frame * Math.PI / 3) : 0;
-  const bob = motion.moving ? (Math.abs(step) > 0.5 ? -1 : 0) : Math.round(Math.sin(time * 2 + 1) * 1);
-  const { r, round } = kit(context, bob);
-  const side = fx < 0 ? -1 : 1;
-  groundShadow(context, x, y, 12);
-
-  // Pernas hidráulicas.
-  for (const [lx, lift] of [[x - 8, Math.max(0, step) * 2], [x + 3, Math.max(0, -step) * 2]]) {
-    px(context, OUTLINE, lx, y - 1 - lift, 6, 14);
-    px(context, "#6e7a80", lx + 1, y - lift, 4, 7);
-    px(context, "#cdd5d8", lx + 2, y + 5 - lift, 2, 6);
-    px(context, OUTLINE, lx - 1, y + 10 - lift, 8, 5);
-    px(context, "#c4553f", lx, y + 11 - lift, 6, 3);
-    px(context, "#f0c03a", lx + 1, y + 11 - lift, 4, 1);
-  }
-  // Mastro do guindaste nas costas.
-  const mx = x + side * 10;
-  const jibEnd = x - side * 9;
-  r(OUTLINE, mx - 2, y - 36, 5, 26);
-  r("#f0c03a", mx - 1, y - 35, 3, 24);
-  for (let dy = -33; dy < -12; dy += 5) r("#1c1c1c", mx - 1, y + dy, 3, 2);
-  const jibLeft = Math.min(mx, jibEnd) - 1;
-  const jibWidth = Math.abs(mx - jibEnd) + 3;
-  r(OUTLINE, jibLeft, y - 38, jibWidth, 5);
-  r("#f0c03a", jibLeft + 1, y - 37, jibWidth - 2, 3);
-  for (let k = 2; k < jibWidth - 2; k += 4) r("#a77d1e", jibLeft + k, y - 36, 2, 1);
-  r("#3a4247", mx + side * 2 - (side < 0 ? 4 : 0), y - 39, 5, 7);
+  const { fx } = viewOf(motion), side = fx < 0 ? -1 : 1;
+  drawBot(context, "crane", x, y, motion, 14, (s, { cx, foot, lift, bob, fx: turn, back }) => {
+    s.limb(cx + 11, foot - 14 + bob, 2.4, cx + 11, foot - 52 + bob, 2, R.gold);
+    for (let i = 0; i < 6; i += 1) s.line(cx + 9, foot - 18 - i * 6 + bob, cx + 13, foot - 21 - i * 6 + bob, R.iron[1]);
+    s.limb(cx + 14, foot - 53 + bob, 2.4, cx - 10, foot - 53 + bob, 1.8, R.gold); for (let i = 0; i < 5; i += 1) s.px(cx - 6 + i * 4, foot - 53 + bob, R.gold[1]);
+    s.slab(cx + 11, foot - 57 + bob, 7, 8, R.iron, { r: 2 });
+    for (const [i, dx] of [[0, -5], [1, 5]]) { s.limb(cx + dx, foot - 13, 2.8, cx + dx, foot - 5 - lift[i], 2.2, R.steel); s.ball(cx + dx + turn * 2, foot - 2.4 - lift[i], 5, 3, R.gold); }
+    s.limb(cx + 11, foot - 25 + bob, 3, cx + 12, foot - 14 - lift[0], 3, R.red, { bias: -0.1 });
+    s.slab(cx - 11, foot - 29 + bob, 22, 18, R.red, { r: 5, light: 0.62, fall: 0.3 });
+    for (let i = 0; i < 4; i += 1) s.poly([[cx - 10 + i * 6, foot - 15 + bob], [cx - 7 + i * 6, foot - 19 + bob], [cx - 4 + i * 6, foot - 19 + bob], [cx - 7 + i * 6, foot - 15 + bob]], R.gold, 0.7, { out: null });
+    for (const dx of [-8, 7]) s.px(cx + dx, foot - 25 + bob, R.red[5]);
+    s.limb(cx - 11, foot - 25 + bob, 3, cx - 12, foot - 14 - lift[1], 3, R.red);
+    s.ball(cx + turn * 2, foot - 36 + bob, 10, 8, R.red, { power: 3 });
+    if (back) { for (let i = 0; i < 2; i += 1) s.rect(cx - 6, foot - 38 + i * 4 + bob, 12, 1, R.red[1]); return; }
+    s.slab(cx - 8 + turn * 4, foot - 39 + bob, 16, 7, R.iron, { r: 3, light: 0.24 }); s.rect(cx - 5 + turn * 4, foot - 37 + bob, 4, 3, R.moss[5]).rect(cx + 2 + turn * 4, foot - 37 + bob, 4, 3, R.moss[5]);
+  });
   // Cabo e gancho balançando.
-  const swingAngle = Math.sin(time * 2.4) * 0.35 + (motion.moving ? -fx * 0.3 : 0);
-  const cable = 11;
-  const hookX = jibEnd + Math.sin(swingAngle) * cable;
-  const hookY = y - 34 + bob + Math.cos(swingAngle) * cable;
-  context.strokeStyle = "#20282c";
-  context.lineWidth = 1;
-  context.beginPath(); context.moveTo(jibEnd + 0.5, y - 34 + bob); context.lineTo(hookX + 0.5, hookY); context.stroke();
-  px(context, OUTLINE, hookX - 2, hookY, 5, 5);
-  px(context, "#cdd5d8", hookX - 1, hookY + 1, 3, 2);
-  px(context, "#cdd5d8", hookX + 1, hookY + 3, 1, 3);
-  px(context, "#cdd5d8", hookX - 1, hookY + 5, 3, 1);
-
-  // Braços.
-  const swing = motion.moving ? Math.round(step * 2) : 0;
-  round("#8a3a2e", x - 14, y - 11 + swing, 5, 12, 2);
-  round("#8a3a2e", x + 9, y - 11 - swing, 5, 12, 2);
-  r("#cdd5d8", x - 13, y + swing, 3, 2); r("#cdd5d8", x + 10, y - swing, 3, 2);
-  // Tronco com faixa de perigo e rebites.
-  round("#c4553f", x - 10, y - 14, 20, 16, 3);
-  r("#e8775f", x - 9, y - 13, 18, 2);
-  for (let k = 0; k < 18; k += 4) { r("#1c1c1c", x - 9 + k, y - 5, 2, 3); r("#f0c03a", x - 7 + k, y - 5, 2, 3); }
-  for (const rx of [-8, 7]) { r("#f2a08a", x + rx, y - 10, 1, 1); r("#f2a08a", x + rx, y - 1, 1, 1); }
-  r("#8a3a2e", x - 9, y, 18, 1);
-  // Cabeça quadrada com visor que faz varredura.
-  round("#d9654c", x - 7, y - 25, 14, 11, 2);
-  r("#f08a70", x - 6, y - 24, 12, 1);
-  if (dir === "up") {
-    r("#8a3a2e", x - 5, y - 21, 10, 1); r("#8a3a2e", x - 5, y - 18, 10, 1);
-  } else {
-    r(OUTLINE, x - 6 + fx, y - 22, 12, 5);
-    r("#21402a", x - 5 + fx, y - 21, 10, 3);
-    const scan = Math.round((Math.sin(time * 3.2) + 1) / 2 * 7);
-    r("#9eff9b", x - 5 + fx + scan, y - 21, 3, 3);
-    r("#eaffea", x - 4 + fx + scan, y - 21, 1, 1);
-  }
+  const jib = x - side * 10, angle = Math.sin(time * 2.4) * 0.35 + (motion.moving ? -fx * 0.3 : 0), hookX = jib + Math.sin(angle) * 12, hookY = y - 37 + Math.cos(angle) * 12;
+  for (let i = 0; i < 12; i += 1) px(context, OUTLINE, jib + ((hookX - jib) * i) / 12, y - 37 + ((hookY - y + 37) * i) / 12, 1, 1);
+  sculpt("crane-hook", 12, 14, (s) => { s.ball(6, 3, 2.6, 2.4, R.gold); s.limb(6, 5, 1, 6, 8, 1, R.steel); s.limb(6, 8, 1, 4, 11, 1, R.steel); s.limb(4, 11, 1, 2, 9, 0.8, R.steel); }).draw(context, hookX - 6, hookY - 2);
 }
 
 const ROBOT_DRAWERS = [drawWatchBot, drawCargoBot, drawCraneBot];
@@ -759,31 +404,15 @@ export function drawHarborRobot(context, x, y, slot, motion, time) {
 
 // Sucata do robô derrotado: peças espalhadas, faíscas e uma fumacinha.
 export function drawHarborRobotWreck(context, player, time) {
-  const palettes = [
-    ["#c3d1ce", "#2f8c95", "#7ff6ff"],
-    ["#e1a53b", "#353b40", "#ffe16a"],
-    ["#c4553f", "#f0c03a", "#9eff9b"],
-  ];
-  const [shell, trim, light] = palettes[(player.slot - 1 + 3) % 3];
+  const kind = (player.slot - 1 + 3) % 3, light = ["#7ff6ff", "#ffe16a", "#9eff9b"][kind];
   const x = Math.round(player.x), y = Math.round(player.y) + 5;
-  context.save();
-  context.fillStyle = "rgba(10,8,8,.45)";
-  context.beginPath(); context.ellipse(x, y + 6, 15, 5, 0, 0, Math.PI * 2); context.fill();
-  context.translate(x, y);
-  context.rotate(-0.4);
-  context.globalAlpha = 0.85;
-  px(context, OUTLINE, -11, -6, 20, 12);
-  px(context, shell, -10, -5, 18, 10);
-  px(context, trim, -10, 0, 18, 2);
-  px(context, "#3a3a3a", -6, -3, 6, 3);
-  context.restore();
-  // Cabeça solta e parafusos.
-  px(context, OUTLINE, x + 7, y - 6, 9, 8);
-  px(context, shell, x + 8, y - 5, 7, 6);
-  px(context, "#20262a", x + 9, y - 3, 5, 2);
-  px(context, "#9aa4a8", x - 14, y + 4, 2, 2);
-  px(context, "#9aa4a8", x + 15, y + 6, 2, 2);
-  px(context, trim, x - 4, y + 9, 4, 2);
+  castShadow(context, x, y + 6, 18, 5, 0.42);
+  sculpt(`harbor-wreck:${kind}`, 48, 34, (s) => {
+    const [shell, trim] = [[R.white, R.teal], [R.gold, R.iron], [R.red, R.gold]][kind];
+    s.limb(9, 27, 2.4, 3, 30, 2, R.steel); s.poly([[8, 14], [24, 8], [30, 22], [12, 29]], shell, (a, b) => 0.8 - (a - 8) / 40 - (b - 8) / 60); s.line(11, 21, 28, 15, trim[2]).line(11, 22, 28, 16, trim[3]);
+    s.path([[15, 13], [18, 17], [16, 20], [20, 24]], INK); s.ball(36, 22, 9, 8, shell); s.slab(31, 20, 10, 5, R.iron, { r: 2, light: 0.2 }); s.line(32, 21, 35, 23, trim[4]).line(35, 21, 32, 23, trim[4]);
+    s.ball(20, 31, 2, 1.8, R.steel); s.ball(44, 31, 2, 1.8, R.steel);
+  }).draw(context, x - 24, y - 24);
   if (Math.sin(time * 9 + player.slot * 3) > 0.6) {
     px(context, light, x - 2, y - 9, 2, 2);
     px(context, "#ffffff", x - 1, y - 11, 1, 1);
@@ -799,17 +428,8 @@ export function drawHarborRobotWreck(context, player, time) {
 
 // ---------------------------------------------------------------- Mochila saindo da água
 
-const { rows: BACKPACK_SPRITE, colors: BACKPACK_COLORS } = BACKPACK_PIXELS;
-let backpackCanvas = null;
-export function backpackSprite() {
-  if (backpackCanvas) return backpackCanvas;
-  const [canvas, context] = makeCanvas(16, BACKPACK_SPRITE.length);
-  BACKPACK_SPRITE.forEach((row, y) => [...row].forEach((key, x) => {
-    if (BACKPACK_COLORS[key]) px(context, BACKPACK_COLORS[key], x, y, 1, 1);
-  }));
-  backpackCanvas = canvas;
-  return canvas;
-}
+/** Mochila do capitão em alta definição (32×34). */
+export function backpackSprite() { return iconPiece("backpack", BACKPACK_PIXELS).canvas(); }
 
 function poolCenter(grid, columns, rows) {
   let sumX = 0, sumY = 0, count = 0;
@@ -870,7 +490,7 @@ export function drawBackpackReveal(context, grid, columns, rows, t) {
   const rise = clamp01((t - 2) / 1.4);
   let by = cy + 70 + (cy - 52 - (cy + 70)) * easeOutBack(rise);
   if (t > BACKPACK_REVEAL_SECONDS) by += Math.sin((t - BACKPACK_REVEAL_SECONDS) * 2.4) * 3;
-  const scale = 3;
+  const scale = 1.5;
   const sprite = backpackSprite();
   const sw = sprite.width * scale, sh = sprite.height * scale;
   const glowAlpha = clamp01((t - 3) / 0.8);

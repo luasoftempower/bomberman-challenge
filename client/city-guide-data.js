@@ -54,7 +54,7 @@ export const CITY_QUESTS = Object.freeze([
   { id: "main-1", type: "main", order: 1, reward: 300, x: 11.5, y: 17.2 },  // Usina Raivolt
   { id: "main-2", type: "main", order: 2, reward: 350, x: 76.6, y: 49.4 },  // Armazém do porto
   { id: "main-3", type: "main", order: 3, reward: 400, x: 56, y: 17.2 },    // Torre Ampéria
-  { id: "main-4", type: "main", order: 4, reward: 450, x: 46, y: 43.4 },    // Praça da Grande Bobina
+  { id: "main-4", type: "main", order: 4, reward: 450, x: 45, y: 45.4 },    // Praça da Grande Bobina
   { id: "main-5", type: "main", order: 5, reward: 500, x: 76.1, y: 66.2 },  // Fábrica de drones (armazém sul)
   { id: "main-6", type: "main", order: 6, reward: 800, x: 73.2, y: 17.2 },  // Torre Krant (chefe)
   { id: "side-1", type: "side", order: 1, reward: 90, x: 31.7, y: 45.4 },   // Lago do parque
@@ -66,7 +66,7 @@ export const CITY_QUESTS = Object.freeze([
 ]);
 
 /** Missões que já têm fase jogável (as outras ainda são só o lugar no mapa). */
-export const PLAYABLE_QUESTS = Object.freeze(["main-1", "main-2", "side-1", "side-3", "side-4", "side-5"]);
+export const PLAYABLE_QUESTS = Object.freeze(["main-1", "main-2", "main-3", "main-4", "main-5", "main-6", "side-1", "side-2", "side-3", "side-4", "side-5", "side-6"]);
 
 export const questById = (id) => CITY_QUESTS.find((quest) => quest.id === id) || null;
 

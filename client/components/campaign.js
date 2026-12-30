@@ -121,7 +121,7 @@ function inventoryMarkup(layout = [], selectedKind = "diary") {
       <div class="minecraft-inventory-grid minecraft-hotbar-grid">${hotbarSlots}</div>
       <div class="minecraft-ability-label">${text("campaign.abilitySlots")}</div>
       <div class="minecraft-ability-row"><div class="minecraft-inventory-grid minecraft-ability-grid">${abilitySlots}</div><p id="inventory-ability-note" class="minecraft-ability-note" aria-live="polite">${text("campaign.abilitySlotsHelp")}</p></div>
-      <footer class="minecraft-inventory-footer"><kbd>ESC</kbd><span>${text("campaign.inventoryHelp")}</span><small>${text("campaign.inventoryMoveHelp")}</small></footer>
+      <footer class="minecraft-inventory-footer"><kbd>E</kbd><kbd>ESC</kbd><span>${text("campaign.inventoryHelp")}</span><small>${text("campaign.inventoryMoveHelp")}</small></footer>
     </section>
   </div>`;
 }
@@ -131,8 +131,6 @@ function campaignHeader(backLabel) {
 }
 
 function planetMarkup() {
-  const land = `<path d="M205 172l44 17 25-13 33 12-9 28-34 6-14 35-25 8-5 38-26 19-24-28 9-47-20-23 18-29z"/><path d="M326 120l30 16 5 28 33 18-8 24-27 6-10 32-27 10-18-17 12-32-21-19 5-35z"/><path d="M407 268l37-25 45 8 18 26-17 19-7 34-28 19-33-14-25-32z"/><path d="M277 322l28-16 26 17 14 39-25 37-24-15-14-37z"/>`;
-  const surface = (offset = 0) => `<g transform="translate(${offset} 0)" class="planet-map-copy"><g fill="#5ce4ca" stroke="#228db1" stroke-width="4">${land}</g><g fill="none" stroke="#b7ffff" stroke-width="3" opacity=".55"><path d="M202 220 Q350 165 518 220"/><path d="M190 258 Q350 217 520 258"/><path d="M202 297 Q350 348 518 297"/><path d="M280 85 Q230 260 280 435"/><path d="M350 80 Q310 260 350 440"/><path d="M420 85 Q470 260 420 435"/></g><path d="M235 333q45-80 115-85t83-75q24-32 66-37" fill="none" stroke="#e9ff83" stroke-width="5" stroke-dasharray="2 13"/><g fill="#fff7b2" stroke="#1d3a68" stroke-width="5"><circle cx="235" cy="333" r="12"/><circle cx="350" cy="248" r="14"/><circle cx="433" cy="173" r="12"/></g></g>`;
   return `
     <main class="campaign-screen">
       <div class="campaign-stars" aria-hidden="true"></div>
@@ -140,28 +138,13 @@ function planetMarkup() {
       <section class="campaign-heading"><span>${text("campaign.kicker")}</span><h1>${text("campaign.title")}</h1><p>${text("campaign.subtitle")}</p></section>
       <section class="campaign-map" ${attr("aria-label", "campaign.mapLabel")}>
         <div class="planet-stage"><div class="planet-system">
-        <svg class="planet-ring-layer planet-ring-back" viewBox="0 0 700 520" aria-hidden="true"><defs><clipPath id="ringBackClip"><rect x="0" y="0" width="700" height="260"/></clipPath></defs><g clip-path="url(#ringBackClip)"><g transform="rotate(-18 350 260)"><ellipse class="ring-band" cx="350" cy="260" rx="335" ry="112"/><ellipse class="ring-band ring-band-mid" cx="350" cy="260" rx="306" ry="97"/><ellipse class="ring-trace ring-trace-a" cx="350" cy="260" rx="365" ry="125"/><ellipse class="ring-trace ring-trace-b" cx="350" cy="260" rx="278" ry="79"/><circle class="ring-moon" r="8"><animateMotion dur="18s" repeatCount="indefinite" path="M 15 260 A 335 112 0 1 0 685 260 A 335 112 0 1 0 15 260"/></circle></g></g></svg>
         <button class="campaign-planet" id="enter-planet" type="button" ${attr("aria-label", "campaign.enterWorld")}>
           <span class="planet-art">
             <span class="planet-halo" aria-hidden="true"></span>
-            <svg viewBox="0 0 700 520" aria-hidden="true">
-            <defs>
-              <radialGradient id="voltWorld" cx="32%" cy="24%"><stop stop-color="#e8ffff"/><stop offset=".09" stop-color="#82ffff"/><stop offset=".34" stop-color="#31c4dc"/><stop offset=".72" stop-color="#2853a4"/><stop offset=".94" stop-color="#192857"/><stop offset="1" stop-color="#101b43"/></radialGradient>
-              <linearGradient id="globeShade" x1="0" x2="1"><stop stop-color="#fff" stop-opacity=".27"/><stop offset=".5" stop-color="#c3ffff" stop-opacity="0"/><stop offset=".76" stop-color="#08113d" stop-opacity=".12"/><stop offset="1" stop-color="#050b2a" stop-opacity=".8"/></linearGradient>
-              <clipPath id="worldClip"><circle cx="350" cy="260" r="178"/></clipPath>
-              <filter id="worldGlow"><feGaussianBlur stdDeviation="13"/></filter>
-            </defs>
-            <circle cx="350" cy="260" r="191" fill="#49eaff" opacity=".4" filter="url(#worldGlow)"/>
-            <circle cx="350" cy="260" r="178" fill="url(#voltWorld)" stroke="#bcffff" stroke-width="3"/>
-            <g clip-path="url(#worldClip)"><g class="planet-spin-track">${surface(-356)}${surface()}${surface(356)}</g></g>
-            <circle cx="350" cy="260" r="178" fill="url(#globeShade)" pointer-events="none"/>
-            <path d="M215 162q35-37 87-39" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" opacity=".62"/>
-            <path d="M220 171q28-22 63-24" fill="none" stroke="#b8ffff" stroke-width="2" stroke-linecap="round" opacity=".8"/>
-            </svg>
+            <canvas class="planet-canvas" id="planet-canvas" width="350" height="260" aria-hidden="true"></canvas>
             <span class="planet-caption"><i></i><b>${text("campaign.world")}</b><small>${text("campaign.worldStatus")}</small></span>
           </span>
         </button>
-        <svg class="planet-ring-layer planet-ring-front" viewBox="0 0 700 520" aria-hidden="true"><defs><clipPath id="ringFrontClip"><rect x="0" y="260" width="700" height="260"/></clipPath></defs><g clip-path="url(#ringFrontClip)"><g transform="rotate(-18 350 260)"><ellipse class="ring-band" cx="350" cy="260" rx="335" ry="112"/><ellipse class="ring-band ring-band-mid" cx="350" cy="260" rx="306" ry="97"/><ellipse class="ring-trace ring-trace-a" cx="350" cy="260" rx="365" ry="125"/><ellipse class="ring-trace ring-trace-b" cx="350" cy="260" rx="278" ry="79"/><circle class="ring-moon" r="8"><animateMotion dur="18s" repeatCount="indefinite" path="M 15 260 A 335 112 0 1 0 685 260 A 335 112 0 1 0 15 260"/></circle></g></g></svg>
         </div></div>
         <div class="planet-hint"><i>↗</i><span>${text("campaign.tapPlanet")}</span></div>
       </section>
@@ -173,7 +156,7 @@ function planetMarkup() {
 /** Botão de ação, mochila, barra rápida e controles de toque (iguais na ilha e na cidade). */
 function worldChromeMarkup({ buttonLabel, hasBackpack, layout, selectedHotbar, mapTitle }) {
   return `<div id="stage-play-prompt" class="stage-play-prompt" hidden><button id="enter-port-stage" type="button">${text(buttonLabel)}</button></div>
-        ${hasBackpack ? `<button id="campaign-inventory-toggle" class="campaign-inventory-toggle" type="button" ${attr("aria-label", "campaign.inventory")} ${attr("title", "campaign.inventory")} aria-haspopup="dialog" aria-expanded="false">${pixelSvg(PIXEL_ICONS.backpack)}<span aria-hidden="true">${text("campaign.inventoryShort")}</span></button>${inventoryMarkup(layout)}${hotbarHudMarkup(layout, selectedHotbar)}` : ""}
+        ${hasBackpack ? `<button id="campaign-inventory-toggle" class="campaign-inventory-toggle" type="button" ${attr("aria-label", "campaign.inventory")} ${attr("title", "campaign.inventory")} aria-haspopup="dialog" aria-expanded="false">${pixelSvg(PIXEL_ICONS.backpack)}<span aria-hidden="true">${text("campaign.inventoryShort")}</span><kbd aria-hidden="true">E</kbd></button>${inventoryMarkup(layout)}${hotbarHudMarkup(layout, selectedHotbar)}` : ""}
         <div class="world-controls" role="group" ${attr("aria-label", "campaign.touchControls")}>
           <button class="world-control world-up" type="button" data-world-direction="up" ${attr("aria-label", "campaign.moveUp")}>▲</button>
           <button class="world-control world-left" type="button" data-world-direction="left" ${attr("aria-label", "campaign.moveLeft")}>◀</button>
@@ -202,11 +185,11 @@ function cityMarkup({ layout = [], selectedHotbar = 0, hasBackpack = false, arri
           <rect width="${CITY_WIDTH}" height="${CITY_HEIGHT}" fill="#2a73c0"/>
           <image id="city-ground" class="city-ground city-day-art" x="0" y="0" width="${CITY_WIDTH}" height="${CITY_HEIGHT}" preserveAspectRatio="none"/>
           <image id="city-ground-night" class="city-ground city-night-art" x="0" y="0" width="${CITY_WIDTH}" height="${CITY_HEIGHT}" preserveAspectRatio="none"/>
-          <image class="city-ship" href="/raivolt-repaired-ship.png" x="${ship.x}" y="${ship.y}" width="${ship.width}" height="${ship.height}" preserveAspectRatio="xMidYMid meet" ${attr("aria-label", "campaign.shipRepairedAlt")}/>
+          <image id="city-ship" class="city-ship" x="${ship.x}" y="${ship.y}" width="${ship.width}" height="${ship.height}" preserveAspectRatio="xMidYMid meet" ${attr("aria-label", "campaign.shipRepairedAlt")}/>
           <g id="city-traffic" aria-hidden="true"></g>
           <g id="city-back"></g>
           <foreignObject class="city-fisher" x="${CITY_FISHER.x - 44}" y="${CITY_FISHER.y - 66}" width="96" height="72" ${attr("aria-label", "campaign.fisherAlt")}><canvas id="city-fisher-canvas" width="96" height="72"></canvas></foreignObject>
-          <foreignObject class="campaign-port-captain" x="${CITY_CAPTAIN.x - 24}" y="${CITY_CAPTAIN.y - 40}" width="48" height="42" ${attr("aria-label", "campaign.captainAlt")}><canvas id="city-captain-canvas" width="48" height="42"></canvas></foreignObject>
+          <foreignObject class="campaign-port-captain" x="${CITY_CAPTAIN.x - 32}" y="${CITY_CAPTAIN.y - 70}" width="64" height="74" ${attr("aria-label", "campaign.captainAlt")}><canvas id="city-captain-canvas" width="64" height="74"></canvas></foreignObject>
           <foreignObject id="campaign-walker" class="campaign-walker" x="0" y="0" width="40" height="56" aria-label="Personagem do jogador"><canvas id="campaign-walker-canvas" width="40" height="56"></canvas></foreignObject>
           <g id="city-front"></g>
           <g class="city-fx" aria-hidden="true"><circle class="city-monument-glow" cx="${glow.x}" cy="${glow.y}" r="30"/><circle class="city-monument-glow is-late" cx="${glow.x}" cy="${glow.y}" r="30"/></g>
@@ -251,7 +234,7 @@ function stagesMarkup({ portCleared = false, forestCleared = false, quarryCleare
   });
   // Depois de liberto no bosque, o capitão passa a esperar no porto, ao lado do cais.
   const captainNode = forestCleared
-    ? `<foreignObject id="campaign-port-captain" class="campaign-port-captain" x="${ISLAND_CAPTAIN.x - 24}" y="${ISLAND_CAPTAIN.y - 40}" width="48" height="42" ${attr("aria-label", "campaign.captainAlt")}><canvas id="campaign-port-captain-canvas" width="48" height="42"></canvas></foreignObject>`
+    ? `<foreignObject id="campaign-port-captain" class="campaign-port-captain" x="${ISLAND_CAPTAIN.x - 32}" y="${ISLAND_CAPTAIN.y - 70}" width="64" height="74" ${attr("aria-label", "campaign.captainAlt")}><canvas id="campaign-port-captain-canvas" width="64" height="74"></canvas></foreignObject>`
     : "";
   const ship = shipRepaired ? ISLAND_SHIP : ISLAND_WRECK;
   const fullMap = `x="0" y="0" width="${ISLAND_WIDTH}" height="${ISLAND_HEIGHT}" preserveAspectRatio="none"`;
@@ -266,7 +249,7 @@ function stagesMarkup({ portCleared = false, forestCleared = false, quarryCleare
           <image id="island-ground" class="city-ground city-day-art" ${fullMap}/>
           <image id="island-ground-night" class="city-ground city-night-art" ${fullMap}/>
           <g class="island-foam" aria-hidden="true">${Array.from({ length: FOAM_FRAMES }, (_, i) => `<image id="island-foam-${i}" class="city-ground" style="--frame:${i}" ${fullMap}/>`).join("")}</g>
-          <image ${shipRepaired ? 'href="/raivolt-repaired-ship.png"' : 'id="island-wreck"'} class="city-ship" x="${ship.x}" y="${ship.y}" width="${ship.width}" height="${ship.height}" preserveAspectRatio="xMidYMid meet"/>
+          <image id="island-ship" data-state="${shipRepaired ? "whole" : "wreck"}" class="city-ship" x="${ship.x}" y="${ship.y}" width="${ship.width}" height="${ship.height}" preserveAspectRatio="xMidYMid meet"/>
           ${quarryCleared && !krakenCleared ? krakenBubblesMarkup() : ""}
           <g id="island-back"></g>
           ${captainNode}

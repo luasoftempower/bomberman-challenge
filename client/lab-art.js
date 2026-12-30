@@ -1,251 +1,128 @@
-// Laboratório da Dra. Íris Volta, por dentro: pixel art desenhada no código com a
-// mesma paleta e as mesmas regras da cidade (city-art.js): 1 pixel da arte = 1
-// unidade, contorno azul-marinho, luz vindo de cima à esquerda, visão 3/4.
+// Laboratório da Dra. Íris Volta, por dentro: esculpido com o mesmo pincel da cidade e dos personagens
+// (sculpt.js), 1 pixel da arte = 1 unidade, luz vindo de cima à esquerda, visão 3/4.
 // A sala mede 16×10 tiles de 32 unidades; tudo aqui usa essas coordenadas.
-import { CITY_PALETTE as P } from "./city-art.js";
+import { boltMark, coil, dish } from "./build-art.js";
+import { bolt, glow } from "./fx.js";
+import { flower, rect, tone } from "./land-art.js";
+import { drawNpc, faceOf, questMark } from "./people.js";
+import { INK, R, Sculpt, hash, noise, sculpt } from "./sculpt.js";
 
 export const LAB_WIDTH = 512;
 export const LAB_HEIGHT = 320;
 export const LAB_FLOOR_TOP = 116;
-const OUT = "#141829";
 
 /** Onde a cientista fica (pés) e por onde se entra/sai. */
 export const LAB_SCIENTIST = Object.freeze({ x: 256, y: 204 });
 export const LAB_SPAWN = Object.freeze({ x: 256, y: 268 });
 export const LAB_DOOR = Object.freeze({ x: 256, y: 308 });
 
-const rect = (c, color, x, y, w, h) => {
-  if (w <= 0 || h <= 0) return;
-  c.fillStyle = color;
-  c.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
-};
-function outlined(c, color, x, y, w, h) {
-  rect(c, OUT, x - 1, y - 1, w + 2, h + 2);
-  rect(c, color, x, y, w, h);
-}
-function bevel(c, ramp, x, y, w, h, i = 1) {
-  outlined(c, ramp[i + 1], x, y, w, h);
-  rect(c, ramp[i + 2], x, y, w, 1);
-  rect(c, ramp[i + 2], x, y, 1, h);
-  rect(c, ramp[i], x, y + h - 1, w, 1);
-  rect(c, ramp[i], x + w - 1, y + 1, 1, h - 1);
-}
-const hash = (x, y) => {
-  const value = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
-  return value - Math.floor(value);
-};
-function makeCanvas(width, height) {
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  const context = canvas.getContext("2d");
-  context.imageSmoothingEnabled = false;
-  return { canvas, context };
-}
+const PANEL = ["#171642", "#242658", "#343a74", "#4a5592", "#6c7cb4", "#a8bcdc"];
+const TILES = [["#2a2a5c", "#3c4078", "#525c92", "#6c7aac", "#8e9ec6", "#c2d0e4"], ["#20204c", "#2e3064", "#40467c", "#565f96", "#7683b4", "#a8b6d6"]];
+const VIAL = [R.pink, R.leaf, R.cyan, R.gold, R.copper, R.purple];
 
 // ------------------------------------------------------------------ parede e chão
 
-function drawFlask(c, x, y, liquid, tall = false) {
-  const h = tall ? 14 : 10;
-  outlined(c, P.white[3], x + 2, y - h - 4, 3, 5);
-  outlined(c, P.white[2], x, y - h, 7, h);
-  rect(c, liquid[2], x, y - h + 4, 7, h - 4);
-  rect(c, liquid[3], x, y - h + 4, 7, 1);
-  rect(c, P.white[4], x + 1, y - h + 1, 1, h - 3);
+/** Frasco de vidro com líquido e bolhas; `kind` 0 redondo, 1 cônico, 2 tubo alto. */
+const flask = (kind, color) => sculpt(`lab-flask:${kind}:${color}`, 20, 28, (s) => {
+  const ramp = VIAL[color % VIAL.length];
+  if (kind === 2) { s.shape(5, 2, 15, 26, () => true, (x, y) => (y < 11 ? 0.9 : 0.5) - (x - 5) / 18, R.white); s.shape(6, 11, 14, 25, () => true, (x) => 0.92 - (x - 6) / 14, ramp, { out: null }); s.slab(4, 1, 12, 4, R.wood, { r: 1 }); }
+  else {
+    s.shape(7, 4, 13, 14, () => true, (x) => 0.9 - (x - 7) / 12, R.white); s.slab(6, 1, 8, 4, R.wood, { r: 1 });
+    if (kind === 0) { s.ball(10, 18, 7.6, 7.6, R.white, { bias: 0.1 }); s.shape(3, 16, 17, 25, (x, y) => (x - 10) ** 2 + (y - 18) ** 2 < 42, (x) => 0.9 - (x - 3) / 22, ramp, { out: null }); }
+    else { s.poly([[8, 12], [12, 12], [18, 26], [2, 26]], R.white, (x) => 0.92 - x / 40); s.shape(3, 18, 17, 25, (x, y) => Math.abs(x - 10) < (y - 11) * 0.5, (x) => 0.92 - (x - 3) / 22, ramp, { out: null }); }
+  }
+  s.px(8, 17, "#ffffff").px(8, 18, "#ffffff").px(11, 21, ramp[5]).px(12, 19, ramp[5]);
+});
+
+function drawWall(s) {
+  const W = LAB_WIDTH, F = LAB_FLOOR_TOP;
+  // Painéis de aço rebitados, gastos, com canos de cobre no alto.
+  for (let y = 0; y < F; y += 1) for (let x = 0; x < W; x += 1) {
+    const u = (x - 16 + 64) % 64, v = y, seam = u < 1 || y === 52, edge = u < 3 || y === 53 || y < 2 ? 0.16 : u > 60 || y === 51 ? -0.16 : 0, rust = noise(x / 18, y / 13, 4);
+    s.px(x, y, seam ? INK : tone(PANEL, 0.52 - (v / F) * 0.1 + edge + (noise(x / 9, y / 6, 2) - 0.5) * 0.16 + (y < 9 ? -0.2 : 0) - (rust > 0.78 ? 0.14 : 0)));
+  }
+  for (let x = 16; x < W; x += 64) for (const [a, b] of [[6, 14], [57, 14], [6, 46], [57, 46], [6, 60], [57, 60]]) s.ball(x + a, b, 1.6, 1.6, R.steel, { shine: false });
+  s.limb(0, 5, 3, W, 5, 3, R.copper); s.limb(0, 12, 2, W, 12, 2, R.teal); for (let x = 40; x < W; x += 90) s.slab(x, 1, 10, 14, R.steel, { r: 2, light: 0.62 });
+  // Rodapé de madeira com trilho de energia.
+  s.slab(-4, 97, W + 8, 16, R.iron, { r: 0, light: 0.52 }); s.rect(0, 103, W, 4, R.cyan[0]).rect(0, 104, W, 2, R.cyan[3]); s.rect(0, 113, W, 3, INK);
+  // Prateleiras com frascos e livros.
+  for (const sy of [38, 70]) { s.rect(27, sy + 7, 138, 5, "rgba(12,6,44,.45)"); s.slab(22, sy, 148, 7, R.wood, { r: 1, light: 0.68 }); for (const x of [32, 156]) s.poly([[x, sy + 7], [x + 6, sy + 7], [x, sy + 14]], R.gold, 0.6); }
+  for (let i = 0; i < 6; i += 1) s.put(flask([0, 2, 1][i % 3], i), 28 + i * 23, 11);
+  for (let i = 0, bx = 27; bx < 160; i += 1) {
+    const ramp = [R.red, R.blue, R.gold, R.leaf, R.purple, R.copper, R.teal][i % 7], w = 7 + Math.floor(hash(i, 3) * 4), h = 17 + Math.floor(hash(i, 7) * 7);
+    if (i === 5) { s.ball(bx + 9, 60, 8, 8, R.blue); s.ball(bx + 7, 58, 4, 3, R.leaf, { out: null }); s.limb(bx + 9, 68, 2, bx + 9, 70, 5, R.gold); bx += 22; continue; }
+    if (i % 6 === 3) { s.poly([[bx + 2, 70], [bx, 54], [bx + 7, 52], [bx + 10, 69]], ramp, 0.62); bx += 12; continue; }
+    s.slab(bx, 70 - h, w, h, ramp, { r: 1, light: 0.62 }); s.rect(bx + 2, 73 - h, w - 3, 2, R.gold[4]).rect(bx + 2, 66, w - 3, 1, R.gold[3]); bx += w + 1;
+  }
+  // Moldura do telão central (o desenho que pisca é feito a cada quadro).
+  s.rect(194, 92, 132, 5, "rgba(12,6,44,.4)"); s.slab(192, 7, 132, 85, R.steel, { r: 7, light: 0.62 }); s.slab(199, 13, 118, 74, R.iron, { r: 4, light: 0.2, edge: 0 }); for (const [x, y] of [[196, 11], [319, 11], [196, 88], [319, 88]]) s.ball(x, y, 2, 2, R.gold); boltMark(s, 258, 90, 0.7);
+  // Janela com o céu e as torres de Ampéria.
+  s.slab(334, 11, 84, 74, R.wood, { r: 5, light: 0.66 }); s.shape(341, 18, 411, 77, () => true, (x, y) => 0.2 + ((y - 18) / 59) * 0.62, ["#170f44", "#2a1c6c", "#4c2c92", "#8a44a8", "#d8648e", "#ffb07a"], { grain: 0.16 });
+  for (let i = 0; i < 18; i += 1) s.px(344 + hash(i, 1) * 64, 20 + hash(i, 2) * 24, "#ffffff"); s.ball(396, 30, 6, 6, R.cream, { out: null });
+  for (const [tx, th, tw] of [[343, 30, 12], [355, 19, 12], [369, 42, 11], [381, 24, 14], [396, 34, 13]]) { s.rect(tx - 1, 76 - th, tw + 2, th + 1, "#1c1246").rect(tx, 77 - th, tw, th, "#2c2060").rect(tx, 77 - th, 2, th, "#4a3888"); for (let wy = 80 - th; wy < 74; wy += 5) for (let wx = tx + 3; wx < tx + tw - 2; wx += 4) if (hash(wx, wy) > 0.45) s.rect(wx, wy, 2, 3, hash(wy, wx) > 0.5 ? R.gold[4] : R.cyan[4]); }
+  s.slab(374, 17, 4, 61, R.wood, { r: 0, light: 0.6 }); s.slab(340, 46, 72, 4, R.wood, { r: 0, light: 0.6 }); s.poly([[344, 20], [354, 20], [344, 40]], ["rgba(255,255,255,.22)"], 0.5, { out: null }); s.slab(328, 84, 96, 7, R.wood, { r: 2, light: 0.72 });
+  for (const x of [338, 408]) { s.drum(x, 73, 5, 11, R.copper, { ry: 2 }); s.foliage(x, 70, 7, 6, R.leaf, { seed: x, clump: 3 }); s.put(flower(x % 3), x - 4, 62); }
+  // Quadro com fórmulas.
+  s.slab(424, 17, 4, 3, R.steel, { r: 0 });
 }
 
-function drawWall(c) {
-  // Parede de painéis de grafite, com faixa de LED no rodapé.
-  rect(c, P.graphite[2], 0, 0, LAB_WIDTH, LAB_FLOOR_TOP);
-  for (let x = 16; x < LAB_WIDTH - 16; x += 64) {
-    rect(c, P.graphite[3], x, 6, 62, 92);
-    rect(c, P.graphite[4], x, 6, 62, 1);
-    rect(c, P.graphite[1], x + 62, 6, 2, 92);
-    for (const ry of [24, 60]) { rect(c, P.metal[1], x + 4, ry, 2, 2); rect(c, P.metal[1], x + 56, ry, 2, 2); }
+function drawFloor(s) {
+  const F = LAB_FLOOR_TOP;
+  for (let y = F; y < LAB_HEIGHT; y += 1) for (let x = 0; x < LAB_WIDTH; x += 1) {
+    if (x < 14 || x >= LAB_WIDTH - 14) { const d = x < 14 ? 13 - x : x - LAB_WIDTH + 14; s.px(x, y, d < 1 ? INK : tone(PANEL, 0.36 - d * 0.018 + ((y % 40) < 1 ? -0.2 : (y % 40) < 3 ? 0.1 : 0))); continue; }
+    const u = (x - 16 + 32) % 32, v = (y - F) % 32, k = (Math.floor((x - 16 + 32) / 32) + Math.floor((y - F) / 32)) % 2, id = hash(Math.floor((x - 16 + 32) / 32), Math.floor((y - F) / 32), 3);
+    if (u < 1 || v < 1) { s.px(x, y, TILES[1][0]); continue; }
+    const chip = Math.min(u, 32 - u) + Math.min(v, 32 - v) < 3 + id * 3, shine = Math.abs(u + v - 22 - id * 14) < 2 ? 0.08 : 0, wear = noise(x / 13, y / 9, 6);
+    s.px(x, y, chip ? TILES[1][0] : tone(TILES[k], 0.56 + (id - 0.5) * 0.12 + shine + (u < 3 || v < 3 ? 0.13 : u > 29 || v > 29 ? -0.13 : 0) + (wear - 0.5) * 0.18 - (y < F + 12 ? 0.3 - (y - F) * 0.024 : 0)));
   }
-  rect(c, P.metal[1], 0, 98, LAB_WIDTH, 14);
-  rect(c, P.metal[2], 0, 98, LAB_WIDTH, 2);
-  rect(c, P.cyan[1], 0, 104, LAB_WIDTH, 2);
-  rect(c, P.graphite[0], 0, 112, LAB_WIDTH, 4);
-
-  // Prateleiras com frascos e livros (em cima da bancada da esquerda).
-  for (const sy of [34, 66]) {
-    bevel(c, P.wood, 26, sy, 140, 5, 1);
-    rect(c, P.graphite[1], 27, sy + 6, 138, 2);
-  }
-  const liquids = [P.magenta, P.lime, P.cyan, P.yellow, P.orange];
-  for (let i = 0; i < 6; i += 1) drawFlask(c, 34 + i * 21, 34, liquids[i % liquids.length], i % 2 === 0);
-  const books = [P.red, P.cyan, P.yellow, P.lime, P.magenta, P.orange, P.glass];
-  for (let i = 0, bx = 32; i < 11; i += 1) {
-    const ramp = books[i % books.length];
-    const w = 6 + Math.floor(hash(i, 3) * 4), h = 16 + Math.floor(hash(i, 7) * 8);
-    outlined(c, ramp[2], bx, 66 - h, w, h);
-    rect(c, ramp[3], bx, 66 - h, 1, h);
-    rect(c, ramp[4], bx + 1, 66 - h + 4, w - 2, 1);
-    bx += w + 2;
-  }
-
-  // Telão central (o desenho que pisca é feito a cada quadro).
-  bevel(c, P.metal, 196, 10, 124, 80, 0);
-  rect(c, P.glass[0], 202, 16, 112, 68);
-
-  // Janela com o céu noturno de Ampéria e as torres ao longe.
-  bevel(c, P.metal, 338, 16, 76, 64, 1);
-  rect(c, P.glass[0], 342, 20, 68, 56);
-  rect(c, P.glass[1], 342, 52, 68, 24);
-  for (let i = 0; i < 14; i += 1) rect(c, P.white[4], 344 + hash(i, 1) * 64, 22 + hash(i, 2) * 26, 1, 1);
-  const towers = [[346, 30, 10], [358, 18, 12], [372, 36, 9], [383, 24, 14], [399, 32, 9]];
-  for (const [tx, th, tw] of towers) {
-    rect(c, P.graphite[1], tx, 76 - th, tw, th);
-    for (let wy = 76 - th + 3; wy < 74; wy += 5) for (let wx = tx + 2; wx < tx + tw - 2; wx += 4) if (hash(wx, wy) > 0.45) rect(c, P.lit[3], wx, wy, 2, 2);
-  }
-  rect(c, P.metal[3], 375, 20, 2, 56);
-  rect(c, P.metal[3], 342, 47, 68, 2);
-  rect(c, "rgba(255,255,255,.12)", 344, 22, 10, 20);
-
-  // Laterais mais escuras.
-  rect(c, P.graphite[0], 0, 0, 14, LAB_HEIGHT);
-  rect(c, P.graphite[0], LAB_WIDTH - 14, 0, 14, LAB_HEIGHT);
-  rect(c, P.graphite[1], 14, LAB_FLOOR_TOP, 2, LAB_HEIGHT);
-  rect(c, P.graphite[1], LAB_WIDTH - 16, LAB_FLOOR_TOP, 2, LAB_HEIGHT);
-}
-
-function drawFloor(c) {
-  // Piso de placas metálicas escuras com rejunte e um trilho de energia até o gerador.
-  for (let y = LAB_FLOOR_TOP; y < LAB_HEIGHT; y += 32) {
-    for (let x = 16; x < LAB_WIDTH - 16; x += 32) {
-      const dark = ((x - 16) / 32 + (y - LAB_FLOOR_TOP) / 32) % 2;
-      rect(c, dark ? P.graphite[3] : P.graphite[4], x, y, 32, 32);
-      rect(c, P.metal[0], x, y, 32, 1);
-      rect(c, P.metal[0], x, y, 1, 32);
-      if (hash(x, y) > 0.6) rect(c, P.metal[1], x + 6 + hash(y, x) * 18, y + 8 + hash(x + 1, y) * 16, 2, 2);
-    }
-  }
-  // Sombra da parede no chão.
-  c.fillStyle = "rgba(10,14,40,.35)";
-  c.fillRect(16, LAB_FLOOR_TOP, LAB_WIDTH - 32, 8);
-  // Trilho de energia do centro da sala até o gerador.
-  rect(c, P.cyan[0], 300, 236, 156, 4);
-  rect(c, P.cyan[0], 452, 194, 4, 46);
-  // Tapete de saída com faixas de perigo.
-  outlined(c, P.graphite[1], 216, 298, 80, 22);
-  for (let x = 218; x < 294; x += 8) rect(c, P.yellow[2], x, 300, 4, 18);
+  // Cabo grosso de energia até o gerador e um tapete redondo no centro.
+  for (const [ramp, r] of [[R.iron, 4], [R.cyan, 1.4]]) { s.limb(300, 238, r, 440, 238, r, ramp, { out: r > 2 ? INK : null }); s.limb(440, 238, r, 456, 226, r, ramp, { out: r > 2 ? INK : null }); s.limb(456, 226, r, 456, 194, r, ramp, { out: r > 2 ? INK : null }); }
+  for (let x = 320; x < 440; x += 34) s.slab(x, 232, 8, 12, R.gold, { r: 1, light: 0.64 });
+  s.shape(186, 196, 328, 276, (x, y) => ((x - 256) / 69) ** 2 + ((y - 236) / 38) ** 2 < 1, (x, y) => { const d = Math.sqrt(((x - 256) / 69) ** 2 + ((y - 236) / 38) ** 2); return (d > 0.93 ? 0.8 : d > 0.86 ? 0.2 : d > 0.66 && d < 0.72 ? 0.8 : 0.46) + ((x + y) % 2 ? 0.04 : -0.04); }, R.purple, { grain: 0.1 }); boltMark(s, 256, 236, 3.6, R.gold);
+  // Tapete da saída, com faixas de aviso.
+  s.slab(212, 296, 88, 30, R.iron, { r: 3, light: 0.4 }); for (let x = 216; x < 292; x += 14) s.poly([[x, 320], [x + 6, 300], [x + 13, 300], [x + 7, 320]], R.gold, 0.66, { out: null });
 }
 
 // ------------------------------------------------------------------ móveis (cada um com a sua base para a profundidade)
 
-function furnitureCanvas(draw) {
-  const { canvas, context } = makeCanvas(LAB_WIDTH, LAB_HEIGHT);
-  draw(context);
-  return canvas;
-}
+const shade = (s, cx, cy, rx, ry, alpha = 0.42) => { for (let y = -ry; y < ry; y += 1) { const half = Math.round(rx * Math.sqrt(1 - ((y + 0.5) / ry) ** 2)); for (let x = -half; x < half; x += 1) s.px(cx + x, cy + y, `rgba(14,6,44,${alpha})`); } };
+const strip = (s, x, y, w, h = 7) => { for (let j = 0; j < h; j += 1) for (let i = j; i < w - j; i += 1) s.px(x + i, y + j, `rgba(14,6,44,${0.46 - j * 0.045})`); };
+const furniture = (draw) => { const s = new Sculpt(LAB_WIDTH, LAB_HEIGHT); draw(s); return s.canvas(); };
 
-function drawBench(c) {
-  // Bancada da esquerda com microscópio, béqueres e um caderno.
-  c.fillStyle = "rgba(10,14,40,.4)";
-  c.fillRect(26, 172, 152, 6);
-  bevel(c, P.white, 24, 124, 152, 18, 1);
-  bevel(c, P.metal, 24, 142, 152, 30, 1);
-  for (let x = 30; x < 170; x += 48) {
-    outlined(c, P.metal[2], x, 148, 42, 18);
-    rect(c, P.metal[4], x + 16, 155, 10, 2);
-  }
-  // Microscópio.
-  outlined(c, P.graphite[3], 40, 118, 16, 4);
-  outlined(c, P.graphite[4], 46, 102, 5, 16);
-  outlined(c, P.metal[4], 44, 98, 9, 5);
-  rect(c, P.cyan[3], 47, 112, 3, 2);
-  // Béqueres coloridos.
-  drawFlask(c, 74, 122, P.lime, true);
-  drawFlask(c, 88, 122, P.magenta);
-  drawFlask(c, 100, 122, P.cyan, true);
-  // Caderno aberto.
-  outlined(c, P.white[4], 124, 114, 34, 8);
-  rect(c, P.white[2], 140, 114, 2, 8);
-  for (let y = 116; y < 121; y += 2) { rect(c, P.glass[3], 127, y, 10, 1); rect(c, P.glass[3], 145, y, 10, 1); }
+function drawBench(s) {
+  // Bancada com microscópio, frascos borbulhando e um caderno.
+  strip(s, 22, 173, 160); s.block(22, 120, 156, 53, R.wood, { top: 20, r: 3, topRamp: R.white, topLight: 0.72 });
+  for (let i = 0; i < 3; i += 1) { s.slab(28 + i * 50, 145, 44, 22, R.wood, { r: 2, light: 0.6 }); s.slab(33 + i * 50, 149, 34, 14, R.wood, { r: 1, light: 0.46 }); s.limb(45 + i * 50, 155, 1.6, 55 + i * 50, 155, 1.6, R.gold); }
+  s.slab(34, 129, 26, 6, R.iron, { r: 2, light: 0.6 }); s.limb(54, 128, 3, 55, 108, 2.6, R.iron); s.limb(53, 106, 4, 42, 120, 3, R.steel); s.limb(56, 102, 3.4, 60, 96, 3, R.gold); s.ball(47, 126, 6, 2.4, R.cyan);
+  s.put(flask(1, 1), 70, 106); s.put(flask(0, 0), 88, 108); s.put(flask(2, 2), 106, 105);
+  s.poly([[126, 122], [147, 118], [170, 122], [170, 134], [147, 131], [126, 134]], R.cream, (x) => (x < 147 ? 0.94 : 0.76)); s.line(147, 119, 147, 130, R.cream[1]); for (let i = 0; i < 3; i += 1) s.rect(130, 124 + i * 3, 13 - i * 2, 1, R.blue[2]).rect(151, 124 + i * 3, 14 - i * 3, 1, R.red[2]);
 }
-
-function drawDesk(c) {
-  // Escrivaninha da cientista, encostada no telão, com o computador e papéis.
-  c.fillStyle = "rgba(10,14,40,.4)";
-  c.fillRect(198, 160, 124, 6);
-  bevel(c, P.wood, 196, 116, 124, 14, 1);
-  bevel(c, P.wood, 196, 130, 124, 30, 0);
-  outlined(c, P.wood[1], 204, 136, 44, 18);
-  outlined(c, P.wood[1], 268, 136, 44, 18);
-  rect(c, P.yellow[2], 224, 144, 4, 2);
-  rect(c, P.yellow[2], 288, 144, 4, 2);
-  // Teclado e papéis.
-  outlined(c, P.graphite[3], 236, 118, 44, 6);
-  for (let x = 238; x < 278; x += 4) rect(c, P.metal[3], x, 120, 2, 2);
-  outlined(c, P.white[4], 206, 116, 20, 10);
-  rect(c, P.red[2], 209, 119, 10, 2);
-  outlined(c, P.white[3], 292, 117, 18, 9);
-  // Caneca de café.
-  outlined(c, P.red[2], 298, 108, 7, 8);
-  rect(c, P.red[3], 298, 108, 7, 1);
+function drawDesk(s) {
+  // Escrivaninha da cientista: teclado, papéis, luminária e café.
+  strip(s, 194, 161, 132); s.block(194, 112, 128, 49, R.wood, { top: 20, r: 3 });
+  for (const x of [200, 270]) for (const y of [135, 147]) { s.slab(x, y, 46, 11, R.wood, { r: 1, light: 0.6 }); s.ball(x + 23, y + 5.5, 2, 2, R.gold); }
+  s.slab(232, 116, 50, 12, R.iron, { r: 2, light: 0.5 }); for (let j = 0; j < 3; j += 1) for (let i = 0; i < 11; i += 1) s.rect(235 + i * 4, 118 + j * 3, 3, 2, (i * 7 + j) % 9 === 0 ? R.pink[4] : R.steel[4]);
+  s.poly([[200, 116], [222, 113], [225, 125], [203, 128]], R.cream, 0.9); for (let i = 0; i < 3; i += 1) s.line(205, 118 + i * 3, 219 - i * 3, 116 + i * 3, R.red[2]); s.poly([[288, 119], [306, 117], [308, 127], [290, 129]], R.white, 0.84);
+  s.drum(302, 104, 5, 12, R.red, { ry: 2 }); s.path([[307, 107], [311, 109], [310, 113], [307, 114]], INK); s.ball(302, 105, 3, 1.4, R.wood, { shine: false, bias: -0.3 });
+  s.drum(214, 108, 6, 5, R.iron, { ry: 2 }); s.limb(214, 108, 1.4, 208, 92, 1.4, R.gold); s.limb(208, 92, 1.4, 216, 82, 1.4, R.gold); s.poly([[210, 84], [218, 78], [227, 89], [214, 93]], R.teal, 0.76); s.ball(220, 91, 4, 2.4, R.gold, { bias: 0.4 });
 }
-
-function drawGenerator(c) {
+function drawGenerator(s) {
   // Gerador de Tesla num tubo de vidro (os raios lá dentro piscam a cada quadro).
-  c.fillStyle = "rgba(10,14,40,.45)";
-  c.beginPath();
-  c.ellipse(456, 190, 40, 8, 0, 0, Math.PI * 2);
-  c.fill();
-  bevel(c, P.metal, 420, 158, 72, 32, 0);
-  rect(c, P.yellow[2], 424, 178, 64, 3);
-  for (let x = 426; x < 488; x += 8) rect(c, P.graphite[1], x, 178, 4, 3);
-  outlined(c, P.metal[2], 428, 150, 56, 8);
-  // Vidro.
-  outlined(c, P.glass[1], 432, 46, 48, 104);
-  c.fillStyle = "rgba(124,240,255,.18)";
-  c.fillRect(432, 46, 48, 104);
-  rect(c, P.white[4], 436, 50, 3, 90);
-  rect(c, P.cyan[1], 476, 50, 2, 96);
-  // Bobina dentro do tubo.
-  for (let y = 70; y < 146; y += 6) { rect(c, P.orange[2], 448, y, 16, 3); rect(c, P.orange[3], 448, y, 16, 1); }
-  outlined(c, P.metal[4], 450, 60, 12, 10);
-  // Tampa com a esfera.
-  bevel(c, P.metal, 424, 34, 64, 12, 1);
-  outlined(c, P.cyan[3], 449, 20, 14, 14);
-  rect(c, P.cyan[4], 451, 22, 4, 4);
+  shade(s, 456, 191, 45, 9); s.drum(456, 158, 38, 32, R.steel, { ry: 9 }); for (let x = 424; x < 488; x += 13) s.poly([[x, 186 - Math.abs(x - 453) * 0.06], [x + 5, 178], [x + 11, 178], [x + 6, 186]], R.gold, 0.66, { out: null });
+  s.slab(442, 164, 28, 12, R.iron, { r: 2, light: 0.3 }); for (let i = 0; i < 3; i += 1) s.ball(448 + i * 8, 170, 2.6, 2.6, [R.red, R.gold, R.moss][i]);
+  s.drum(456, 144, 31, 14, R.gold, { ry: 7 });
+  s.shape(431, 40, 481, 152, () => true, (x, y) => { const u = (x - 456) / 25; return 0.24 + Math.abs(u) ** 3 * 0.34 + (u < -0.6 && u > -0.8 ? 0.4 : 0) + (y - 40) / 900; }, R.blue, { grain: 0.04 });
+  coil(s, null, 456, 62, 86, { orb: R.gold, r: 9, rings: [15], width: 8, base: false }); s.shape(434, 44, 441, 146, () => true, () => 0.9, ["rgba(226,250,255,.5)"], { out: null }); s.rect(472, 50, 2, 90, "rgba(190,240,255,.4)");
+  s.drum(456, 32, 33, 13, R.gold, { ry: 7 }); s.ball(456, 25, 10, 10, R.cyan); for (const x of [430, 481]) s.limb(x, 44, 2.6, x, 148, 2.6, R.copper);
 }
-
-function drawHoloTable(c) {
-  // Mesa holográfica com a maquete de Ampéria girando em cima.
-  c.fillStyle = "rgba(10,14,40,.4)";
-  c.beginPath();
-  c.ellipse(128, 250, 30, 6, 0, 0, Math.PI * 2);
-  c.fill();
-  bevel(c, P.metal, 104, 230, 48, 18, 1);
-  rect(c, P.cyan[2], 108, 230, 40, 3);
-  rect(c, P.cyan[3], 108, 230, 40, 1);
-  outlined(c, P.graphite[2], 112, 248, 32, 2);
+function drawHoloTable(s) { shade(s, 128, 251, 34, 7); s.drum(128, 238, 17, 12, R.iron, { ry: 4 }); s.drum(128, 226, 30, 12, R.steel, { ry: 9 }); s.ball(128, 226, 24, 6.4, R.cyan, { shine: false, bias: 0.1 }); s.ball(128, 226, 15, 4, R.cyan, { shine: false, bias: 0.4, out: null }); for (const x of [104, 116, 140, 152]) s.ball(x, 234, 2, 2, R.gold); }
+function drawPlant(s) {
+  shade(s, 45, 302, 22, 5); s.drum(44, 283, 14, 19, R.copper, { ry: 4 }); s.slab(29, 280, 30, 7, R.copper, { r: 3, light: 0.72 });
+  for (const [dx, dy, w] of [[-19, 262, 5], [-11, 246, 6], [0, 238, 6], [12, 247, 6], [19, 263, 5]]) { s.poly([[42, 282], [44 + dx - w, dy + 10], [44 + dx, dy], [44 + dx + w, dy + 11], [47, 282]], R.leaf, (x, y) => 0.82 - (x - 44 - dx + w) / 30 - (y - dy) / 140); s.line(44, 280, 44 + dx, dy + 3, R.leaf[4]); }
 }
-
-function drawPlant(c) {
-  c.fillStyle = "rgba(10,14,40,.4)";
-  c.fillRect(30, 300, 28, 5);
-  bevel(c, P.orange, 32, 284, 24, 18, 0);
-  const leaves = [[34, 258, 10, 26], [44, 248, 10, 36], [26, 266, 10, 20], [52, 262, 10, 22]];
-  for (const [x, y, w, h] of leaves) {
-    outlined(c, P.leaf[2], x, y, w, h);
-    rect(c, P.leaf[4], x + 1, y + 1, 2, h - 4);
-  }
-}
-
-function drawCrates(c) {
-  c.fillStyle = "rgba(10,14,40,.4)";
-  c.fillRect(428, 300, 66, 5);
-  const crate = (x, y, w, h, ramp) => {
-    bevel(c, ramp, x, y, w, h, 1);
-    rect(c, ramp[1], x + 3, y + 3, w - 6, 1);
-    rect(c, ramp[1], x + 3, y + h - 4, w - 6, 1);
-    rect(c, P.yellow[2], x + w / 2 - 6, y + h / 2 - 2, 12, 4);
-  };
-  crate(430, 268, 30, 32, P.wood);
-  crate(462, 272, 28, 28, P.metal);
-  crate(440, 240, 26, 26, P.wood);
+function drawCrates(s) {
+  strip(s, 426, 301, 72); const crate = (x, y, w, h, ramp, mark) => { s.block(x, y, w, h, ramp, { top: 9, r: 2 }); s.slab(x + 3, y + 12, w - 6, h - 15, ramp, { r: 1, light: 0.4 }); s.line(x + 4, y + h - 5, x + w - 5, y + 13, ramp[4]).line(x + 4, y + h - 4, x + w - 5, y + 14, ramp[1]); if (mark) boltMark(s, x + w / 2, y + h - 11, 1); };
+  crate(438, 236, 30, 34, R.wood, true); crate(428, 264, 33, 37, R.wood, true); crate(461, 268, 32, 33, R.steel, false); dish(s, 477, 252, 12);
 }
 
 let roomCache = null;
@@ -253,153 +130,68 @@ let roomCache = null;
 /** Fundo (parede e chão) e móveis da sala, desenhados uma vez só. */
 export function labRoomArt() {
   if (roomCache) return roomCache;
-  const { canvas: background, context } = makeCanvas(LAB_WIDTH, LAB_HEIGHT);
-  drawWall(context);
-  drawFloor(context);
-  const furniture = [
-    { id: "bench", baseY: 172, canvas: furnitureCanvas(drawBench), blocker: { x: 24, y: 128, w: 152, h: 46 } },
-    { id: "desk", baseY: 160, canvas: furnitureCanvas(drawDesk), blocker: { x: 196, y: 116, w: 124, h: 46 } },
-    { id: "generator", baseY: 190, canvas: furnitureCanvas(drawGenerator), blocker: { x: 420, y: 150, w: 72, h: 42 } },
-    { id: "holo", baseY: 250, canvas: furnitureCanvas(drawHoloTable), blocker: { x: 104, y: 232, w: 48, h: 18 } },
-    { id: "plant", baseY: 302, canvas: furnitureCanvas(drawPlant), blocker: { x: 28, y: 284, w: 30, h: 20 } },
-    { id: "crates", baseY: 300, canvas: furnitureCanvas(drawCrates), blocker: { x: 428, y: 252, w: 64, h: 50 } },
-  ];
-  roomCache = { background, furniture };
+  const background = furniture((s) => { drawWall(s); drawFloor(s); });
+  roomCache = {
+    background,
+    furniture: [
+      { id: "bench", baseY: 172, canvas: furniture(drawBench), blocker: { x: 24, y: 128, w: 152, h: 46 } },
+      { id: "desk", baseY: 160, canvas: furniture(drawDesk), blocker: { x: 196, y: 116, w: 124, h: 46 } },
+      { id: "generator", baseY: 190, canvas: furniture(drawGenerator), blocker: { x: 420, y: 150, w: 72, h: 42 } },
+      { id: "holo", baseY: 250, canvas: furniture(drawHoloTable), blocker: { x: 104, y: 232, w: 48, h: 18 } },
+      { id: "plant", baseY: 302, canvas: furniture(drawPlant), blocker: { x: 28, y: 284, w: 30, h: 20 } },
+      { id: "crates", baseY: 300, canvas: furniture(drawCrates), blocker: { x: 428, y: 252, w: 64, h: 50 } },
+    ],
+  };
   return roomCache;
 }
+
+/** Fundo fixo do telão: grade e o desenho técnico da Grande Bobina. */
+const blueprint = () => sculpt("lab-blueprint", 112, 68, (s) => {
+  for (let y = 0; y < 68; y += 1) for (let x = 0; x < 112; x += 1) s.px(x, y, x % 14 === 0 || y % 14 === 0 ? "#173a78" : y % 2 ? "#0c1f50" : "#0e2458");
+  coil(s, null, 56, 5, 56, { orb: R.gold, r: 6, rings: [12, 9], width: 6 }); s.slab(12, 13, 13, 46, R.iron, { r: 2, light: 0.2 });
+});
 
 /** Brilhos animados: telão com o alerta da Grande Bobina, raios do gerador e o holograma. */
 export function drawLabEffects(c, time, layer) {
   const blink = Math.floor(time * 2) % 2 === 0;
   if (layer === "wall") {
-    // Telão: esquema da Grande Bobina, barra de energia subindo e alerta vermelho.
-    rect(c, P.glass[0], 202, 16, 112, 68);
-    for (let y = 18; y < 84; y += 4) rect(c, "rgba(124,240,255,.06)", 202, y, 112, 1);
-    rect(c, P.cyan[2], 252, 30, 12, 40);
-    for (let y = 34; y < 68; y += 6) rect(c, P.cyan[3], 248, y, 20, 2);
-    rect(c, P.yellow[3], 254, 22, 8, 8);
-    const level = 0.62 + 0.3 * Math.abs(Math.sin(time * 0.9));
-    outlined(c, P.graphite[1], 214, 28, 10, 44);
-    rect(c, level > 0.85 ? P.red[2] : P.yellow[2], 214, 28 + 44 * (1 - level), 10, 44 * level);
-    for (let i = 0; i < 4; i += 1) rect(c, P.lime[2], 278, 30 + i * 9, 24 - ((i * 7 + Math.floor(time * 3)) % 14), 3);
-    if (blink) {
-      rect(c, P.red[2], 206, 74, 104, 8);
-      for (let x = 210; x < 306; x += 10) rect(c, P.red[4], x, 77, 5, 2);
-    }
-    // LED do rodapé pulsando.
-    c.fillStyle = `rgba(124,240,255,${0.35 + 0.25 * Math.sin(time * 3)})`;
-    c.fillRect(0, 104, LAB_WIDTH, 2);
+    blueprint().draw(c, 202, 16);
+    // Barra de energia subindo, gráficos e o alerta vermelho.
+    const level = 0.62 + 0.3 * Math.abs(Math.sin(time * 0.9)), ramp = level > 0.85 ? R.red : R.gold, tall = Math.round(42 * level);
+    rect(c, ramp[2], 216, 73 - tall, 9, tall); rect(c, ramp[4], 216, 73 - tall, 3, tall); rect(c, ramp[5], 216, 73 - tall, 9, 1); for (let y = 34; y < 72; y += 5) rect(c, R.iron[0], 216, y, 9, 1);
+    for (let i = 0; i < 4; i += 1) { const w = 24 - ((i * 7 + Math.floor(time * 3)) % 14); rect(c, R.moss[1], 280, 30 + i * 10, 26, 5); rect(c, R.moss[4], 280, 30 + i * 10, w, 4); rect(c, R.moss[5], 280, 30 + i * 10, w, 1); }
+    if (blink) { rect(c, INK, 208, 75, 100, 9); rect(c, R.red[3], 209, 76, 98, 7); for (let x = 211; x < 304; x += 12) { rect(c, R.gold[4], x, 78, 6, 3); } }
+    for (let y = 16; y < 84; y += 3) rect(c, "rgba(8,4,40,.2)", 202, y, 112, 1);
+    c.globalAlpha = 0.4 + 0.3 * Math.sin(time * 3); rect(c, R.cyan[5], 0, 104, LAB_WIDTH, 2); c.globalAlpha = 1;
+    glow(c, 258, 50, 90, R.cyan[3], 0.12);
     return;
   }
   if (layer === "generator") {
     // Raios dentro do tubo.
-    c.strokeStyle = blink ? P.cyan[4] : P.cyan[3];
-    c.lineWidth = 2;
-    for (let i = 0; i < 3; i += 1) {
-      c.beginPath();
-      let x = 456, y = 34;
-      c.moveTo(x, y);
-      for (let step = 0; step < 6; step += 1) {
-        y += 18;
-        x = 456 + Math.round((hash(i * 9 + step, Math.floor(time * 12)) - 0.5) * 36);
-        c.lineTo(Math.max(436, Math.min(476, x)), Math.min(146, y));
-      }
-      c.stroke();
-    }
+    for (let i = 0; i < 3; i += 1) { const a = Math.floor(time * 12) + i * 5, side = i % 2 ? 1 : -1; bolt(c, 456 + side * 7, 70, 456 + side * (12 + hash(a, 2) * 8), 104 + hash(a, 3) * 36, a, time, i ? R.cyan[4] : R.purple[4]); }
+    glow(c, 456, 74, 40, R.gold[3], 0.24 + (blink ? 0.08 : 0)); glow(c, 456, 25, 26, R.cyan[3], 0.4);
     return;
   }
   if (layer === "holo") {
     // Maquete holográfica da cidade girando sobre a mesa.
-    const turn = Math.sin(time * 1.4);
-    c.fillStyle = "rgba(124,240,255,.16)";
-    c.beginPath();
-    c.moveTo(110, 230); c.lineTo(146, 230); c.lineTo(138, 186); c.lineTo(118, 186); c.closePath();
-    c.fill();
-    const towers = [[-12, 20], [-4, 34], [4, 26], [12, 16]];
-    for (const [dx, h] of towers) {
-      const x = 128 + dx * turn;
-      rect(c, "rgba(124,240,255,.55)", x - 3, 226 - h, 6, h);
-      rect(c, "rgba(226,255,255,.8)", x - 3, 226 - h, 6, 1);
-    }
-    if (blink) rect(c, "rgba(255,138,126,.85)", 127, 188, 3, 3);
+    const turn = time * 1.1;
+    for (let i = 0; i < 40; i += 1) { const half = 8 + (i / 40) * 14; c.globalAlpha = 0.05 + (i / 40) * 0.16; rect(c, R.cyan[4], 128 - half, 186 + i, half * 2, 1); }
+    c.globalAlpha = 1;
+    const towers = [[0, 0, 36], [12, 0, 22], [-12, 2, 26], [3, 11, 18], [-4, -11, 28]].map(([x, z, h]) => ({ x: x * Math.cos(turn) - z * Math.sin(turn), z: x * Math.sin(turn) + z * Math.cos(turn), h })).sort((a, b) => a.z - b.z);
+    for (const { x, z, h } of towers) { const px = Math.round(128 + x), by = Math.round(224 + z * 0.24); c.globalAlpha = 0.62; rect(c, R.cyan[2], px - 4, by - h, 8, h); rect(c, R.cyan[4], px - 4, by - h, 3, h); c.globalAlpha = 0.95; rect(c, R.cyan[5], px - 4, by - h, 8, 1); for (let y = by - h + 3; y < by - 2; y += 4) rect(c, "#ffffff", px + 1, y, 2, 1); }
+    c.globalAlpha = 1;
+    if (blink) glow(c, 128, 188, 8, R.red[3], 0.9);
   }
 }
 
 // ------------------------------------------------------------------ Dra. Íris Volta
 
-const mirror = (rows) => rows.map((row) => row + [...row].reverse().join(""));
-const SCIENTIST_ROWS = mirror([
-  "......kk",
-  ".....kHH",
-  "....kkkH",
-  "...kHHHH",
-  "..kHhHHH",
-  "..kGGkkk",
-  "..kGgkHH",
-  "..kHssss",
-  "..kHsess",
-  "..kHssss",
-  "...ksssm",
-  "....kkss",
-  "..kkWWcc",
-  ".kWWWWcB",
-  ".kWWWWWk",
-  "kWwWWWWk",
-  "kWwWWWWk",
-  "ksWWWWWk",
-  "kskWWWWk",
-  ".kWWWWWk",
-  ".kwwwwwk",
-  "..kPPPPk",
-  "...kPPk.",
-  "...kPPk.",
-  "...kDDk.",
-  "...kkkk.",
-]);
-const SCIENTIST_COLORS = {
-  k: OUT, H: "#d8d2f0", h: "#ffffff", G: "#7cf0ff", g: "#25c4ea", s: "#e8b48a", e: OUT, m: "#a84a50",
-  W: "#e8eef6", w: "#b3bed2", c: "#25c4ea", B: "#ffe073", P: "#3b4566", D: "#232a44",
-};
-/** Rosto da cientista em pixel art, para o retrato da caixa de diálogo. */
-export const SCIENTIST_FACE = Object.freeze({ rows: SCIENTIST_ROWS.slice(0, 13), colors: SCIENTIST_COLORS });
-
-let scientistSprite = null;
-function scientistCanvas() {
-  if (scientistSprite) return scientistSprite;
-  const scale = 2;
-  const { canvas, context } = makeCanvas(SCIENTIST_ROWS[0].length * scale, SCIENTIST_ROWS.length * scale);
-  SCIENTIST_ROWS.forEach((row, y) => [...row].forEach((cell, x) => {
-    if (SCIENTIST_COLORS[cell]) rect(context, SCIENTIST_COLORS[cell], x * scale, y * scale, scale, scale);
-  }));
-  scientistSprite = canvas;
-  return canvas;
-}
+/** Rosto da cientista, para o retrato da caixa de diálogo. */
+export const SCIENTIST_FACE = faceOf("scientist");
 
 /** Desenha a cientista com os pés em (x, y). Falando, ela mexe a boca e gesticula. */
 export function drawScientist(c, x, y, time, { talking = false, attention = false } = {}) {
-  const sprite = scientistCanvas();
-  const bob = Math.floor(time * 1.6) % 2;
-  const left = Math.round(x - sprite.width / 2), top = Math.round(y - sprite.height - bob);
-  c.fillStyle = "rgba(10,14,40,.4)";
-  c.beginPath();
-  c.ellipse(x, y, 14, 4, 0, 0, Math.PI * 2);
-  c.fill();
-  c.drawImage(sprite, left, top);
-  if (talking && Math.floor(time * 8) % 2) rect(c, "#e8b48a", left + 14, top + 20, 4, 2);
-  if (talking) {
-    // Mão levantada explicando.
-    const lift = Math.floor(time * 3) % 2 ? 2 : 0;
-    rect(c, OUT, left + 29, top + 23 - lift, 5, 12);
-    rect(c, "#e8eef6", left + 30, top + 27 - lift, 3, 7);
-    rect(c, "#e8b48a", left + 30, top + 24 - lift, 3, 3);
-  }
-  if (attention) {
-    // Balão de "!" chamando o jogador antes da primeira conversa.
-    const hop = Math.floor(time * 4) % 2 ? -2 : 0;
-    const bx = x - 7, by = top - 22 + hop;
-    outlined(c, "#fff5c4", bx, by, 14, 16);
-    rect(c, "#fff5c4", bx + 5, by + 16, 4, 3);
-    rect(c, "#e04a50", bx + 6, by + 3, 2, 7);
-    rect(c, "#e04a50", bx + 6, by + 12, 2, 2);
-  }
+  const { top } = drawNpc(c, "scientist", x, y, time, { talking, raised: talking && Math.floor(time * 1.5) % 2 ? "left" : "" });
+  // Balão de "!" chamando o jogador antes da primeira conversa.
+  if (attention) questMark(c, x, top - 8, time);
 }
